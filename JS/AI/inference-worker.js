@@ -1,5 +1,6 @@
-const WEBLLM_MODULE_URL = "https://esm.run/@mlc-ai/web-llm@0.2.89";
+import { classifyGpuFailure } from "./gpu-error-classifier.js";
 
+const WEBLLM_MODULE_URL = "https://esm.run/@mlc-ai/web-llm@0.2.89";
 let webLLM;
 let engine;
 let currentModelId = null;
@@ -32,11 +33,10 @@ function sendStatus(requestId, status, message, options = {}) {
 function describeError(error, operation) {
   if (error instanceof WorkerRuntimeError) return { code: error.code, detail: error.message };
   const detail = error instanceof Error ? error.message : String(error);
+  const gpuCode = classifyGpuFailure(error);
+  if (gpuCode) return { code: gpuCode, detail };
   if (/already been disposed|object.{0,30}disposed|disposed.{0,30}object/i.test(detail)) {
     return { code: "MODEL_DISPOSED", detail };
-  }
-  if (/device lost|out of memory|allocation failed|insufficient.{0,30}(memory|resource)|buffer.{0,30}limit/i.test(detail)) {
-    return { code: "INSUFFICIENT_GPU_RESOURCES", detail };
   }
   if (/webgpu|gpu adapter|requestadapter/i.test(detail)) {
     return { code: "WEBGPU_UNAVAILABLE", detail };
@@ -57,6 +57,7 @@ function sendError(requestId, operation, error) {
     INSUFFICIENT_GPU_RESOURCES: "The GPU could not allocate enough resources for this model. Close other GPU-heavy tabs and try again.",
     NETWORK_ERROR: "WebLLM or model files could not be downloaded. Check your connection and try again.",
     MODEL_DISPOSED: "The browser released the model's WebGPU resources during inference. Load the model again; if it repeats, close other GPU-heavy tabs and try a smaller model.",
+    GPU_DEVICE_LOST: "The WebGPU device or buffer became invalid during inference. The model was unloaded safely; reload it or try a smaller model after closing other GPU-heavy apps.",
     RUNTIME_INITIALIZATION_FAILED: `WebLLM could not initialize: ${detail}`,
     MODEL_INITIALIZATION_FAILED: `The model could not be initialized: ${detail}`,
     GENERATION_FAILED: `Local response generation failed: ${detail}`

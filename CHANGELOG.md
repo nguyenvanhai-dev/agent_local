@@ -13,3 +13,8 @@
 - Added JSONL dataset export.
 - Added external pinned runtime/wasm cache support.
 - Added license and hardware-tier catalog metadata.
+- Added pinned Qwen3 0.6B/1.7B multilingual and SmolLM2 360M model options.
+- Added opt-in, language-aware Wikipedia search that sends only the current query.
+- Added automatic/fixed reply-language settings, dictionaries, and careful-answer guidance.
+- Added worker reset for recognized WebGPU device-loss errors, SmolLM EOS handling, and repeated-output protection.
+- Added a synchronous generation gate to reject overlapping chat sends.

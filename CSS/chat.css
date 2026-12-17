@@ -343,9 +343,10 @@
 }
 
 .composer {
-  display: flex;
-  min-height: 58px;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  grid-template-areas: "input action" "search search";
+  align-items: end;
   gap: 10px;
   padding: 9px 10px 9px 17px;
   border: 1px solid var(--line);
@@ -359,6 +360,7 @@
 }
 
 .composer textarea {
+  grid-area: input;
   width: 100%;
   min-height: 38px;
   max-height: 140px;
@@ -368,6 +370,24 @@
   outline: 0;
   background: transparent;
   color: var(--text);
+}
+
+.online-search-toggle {
+  grid-area: search;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.online-search-toggle span {
+  color: var(--subtle);
+}
+
+.composer .button-send,
+.composer .button-stop {
+  grid-area: action;
 }
 
 .composer textarea::placeholder {

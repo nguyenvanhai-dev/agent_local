@@ -194,7 +194,13 @@ async function generate(requestId, messages, options = {}) {
       const text = chunk.choices?.[0]?.delta?.content;
       if (typeof text === "string" && text) self.postMessage({ type: "TOKEN", requestId, text });
     }
-    sendStatus(requestId, "model-ready", "Response complete.", { modelId: activeModelId, complete: true });
+    const cancelled = controller.signal.aborted;
+    sendStatus(
+      requestId,
+      cancelled ? "generation-cancelled" : "model-ready",
+      cancelled ? "Generation stopped." : "Response complete.",
+      { modelId: activeModelId, complete: true }
+    );
   } finally {
     activeLoadController = null;
     activeOperation = null;

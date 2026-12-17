@@ -63,7 +63,7 @@ assert.ok(getModelStopSequences("Llama-3.2").includes("<|eot_id|>"));
 assert.ok(getModelStopSequences("Qwen2.5").includes("<|im_end|>"));
 
 const ecoPlan = createResourcePlan({
-  model: { estimatedVramMb: 879.04, configuration: { contextWindow: 4096 } },
+  model: { estimatedVramMb: 376.06, configuration: { contextWindow: 4096 } },
   mode: PERFORMANCE_MODES.ECO,
   navigatorObject: { deviceMemory: 3 }
 });
@@ -71,6 +71,12 @@ assert.equal(ecoPlan.contextWindow, 2048);
 assert.equal(ecoPlan.deviceTier, "low");
 assert.equal(detectDeviceTier({ deviceMemory: 16 }), "high");
 assert.equal(assessModelFit(ecoPlan, { workerSupported: true, secureContext: true }).safe, true);
+const oversizedLowTierPlan = createResourcePlan({
+  model: { estimatedVramMb: 879.04 },
+  mode: PERFORMANCE_MODES.ECO,
+  navigatorObject: { deviceMemory: 3 }
+});
+assert.equal(assessModelFit(oversizedLowTierPlan, { workerSupported: true, secureContext: true }).safe, false);
 
 const performancePlan = createResourcePlan({
   mode: PERFORMANCE_MODES.PERFORMANCE,

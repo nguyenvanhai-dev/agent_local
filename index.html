@@ -157,6 +157,10 @@
             <label class="visually-hidden" for="messageInput">Message</label>
             <textarea id="messageInput" name="message" rows="1" maxlength="4000"
                       placeholder="Write a message..." required></textarea>
+            <label class="online-search-toggle" for="onlineSearchInput">
+              <input id="onlineSearchInput" type="checkbox">
+              Search web <span>(sends this message's query to Wikipedia)</span>
+            </label>
             <button class="button button-send" id="sendButton" type="submit" aria-label="Send message" disabled>
               <span aria-hidden="true">↑</span>
             </button>
@@ -223,6 +227,22 @@
           <input id="topKInput" class="model-field" type="number" min="0" max="200" step="1" value="40">
           <label for="contextLimitInput">Context messages</label>
           <input id="contextLimitInput" class="model-field" type="number" min="4" max="200" step="2" value="24">
+          <label for="languageModeSelect">Reply language mode</label>
+          <select id="languageModeSelect" class="model-field">
+            <option value="auto" selected>Auto-detect language</option>
+            <option value="fixed">Fixed language</option>
+          </select>
+          <label for="fixedLanguageSelect">Fixed language</label>
+          <select id="fixedLanguageSelect" class="model-field">
+            <option value="vi-VN">Tiếng Việt</option>
+            <option value="en-US">English (US)</option>
+            <option value="ru-RU">Русский</option>
+            <option value="zh-CN">简体中文</option>
+          </select>
+          <label>
+            <input id="reasoningModeInput" type="checkbox" checked>
+            Careful reasoning and answer verification
+          </label>
         </section>
         <section class="storage-panel" aria-labelledby="memoryPanelTitle">
           <div>

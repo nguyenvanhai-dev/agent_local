@@ -246,7 +246,7 @@ export class LocalAIRuntime {
         this.modelLoaded = false;
         this.modelId = null;
       }
-      if (message.code === "MODEL_DISPOSED") {
+      if (["MODEL_DISPOSED", "GPU_DEVICE_LOST", "INSUFFICIENT_GPU_RESOURCES"].includes(message.code)) {
         this.worker?.terminate();
         this.worker = null;
         this.runtimeReady = false;

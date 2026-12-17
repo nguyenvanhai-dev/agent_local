@@ -22,7 +22,10 @@ const state = {
   selectedWebLLMModel: null,
   catalogModels: [],
   saveTimer: null,
-  performanceMode: PERFORMANCE_MODES.BALANCED
+  performanceMode: PERFORMANCE_MODES.BALANCED,
+  languageMode: "auto",
+  fixedLanguage: "vi-VN",
+  reasoningMode: true
 };
 
 const elements = {
@@ -60,6 +63,9 @@ const elements = {
   importKnowledgeButton: document.querySelector("#importKnowledgeButton"),
   knowledgeStatus: document.querySelector("#knowledgeStatus"),
   exportDatasetButton: document.querySelector("#exportDatasetButton"),
+  languageModeSelect: document.querySelector("#languageModeSelect"),
+  fixedLanguageSelect: document.querySelector("#fixedLanguageSelect"),
+  reasoningModeInput: document.querySelector("#reasoningModeInput"),
   settingsStorageUsage: document.querySelector("#settingsStorageUsage"),
   settingsStorageQuota: document.querySelector("#settingsStorageQuota"),
   exportConversationsButton: document.querySelector("#exportConversationsButton"),
@@ -412,10 +418,6 @@ async function loadSelectedWebLLMModel() {
     if (!fit.safe) throw new Error(fit.reason);
     await activateRuntime(runtime);
     const model = await modelCatalog.getVerifiedModel(state.selectedWebLLMModel.id);
-    chatController.setGenerationConfig({
-      contextMessageLimit: Math.max(4, Math.floor(plan.contextWindow / 256)),
-      maxTokens: state.performanceMode === PERFORMANCE_MODES.ECO ? 512 : 1024
-    });
     await runtime.loadModel(model.id);
   } catch (error) {
     displayOperationError(error);
@@ -448,10 +450,6 @@ async function loadLocalGGUF() {
     if (!fit.safe) throw new Error(fit.reason);
     await activateRuntime(ggufRuntime);
     if (ggufRuntime.modelLoaded) await ggufRuntime.unload();
-    chatController.setGenerationConfig({
-      contextMessageLimit: Math.max(4, Math.floor(plan.contextWindow / 256)),
-      maxTokens: state.performanceMode === PERFORMANCE_MODES.ECO ? 512 : 1024
-    });
     await ggufRuntime.loadLocalFiles(files, {
       contextWindow: plan.contextWindow,
       threads: plan.threads
@@ -506,10 +504,6 @@ async function loadHuggingFaceGGUF() {
     if (!fit.safe) throw new Error(fit.reason);
     await activateRuntime(ggufRuntime);
     if (ggufRuntime.modelLoaded) await ggufRuntime.unload();
-    chatController.setGenerationConfig({
-      contextMessageLimit: Math.max(4, Math.floor(plan.contextWindow / 256)),
-      maxTokens: state.performanceMode === PERFORMANCE_MODES.ECO ? 512 : 1024
-    });
     await ggufRuntime.loadHuggingFaceModel({
       ...state.hfRepository,
       file: elements.huggingFaceGgufSelect.value
@@ -768,14 +762,17 @@ async function persistManagerState(manager = chatController.manager) {
 
 async function initializeLocalPersistence() {
   try {
-    const [conversations, activeConversationId, savedTheme, savedModelId, memoryEnabled, savedGeneration, savedPerformance] = await Promise.all([
+    const [conversations, activeConversationId, savedTheme, savedModelId, memoryEnabled, savedGeneration, savedPerformance, savedLanguageMode, savedFixedLanguage, savedReasoningMode] = await Promise.all([
       localDatabase.getConversations(),
       localDatabase.getSetting("activeConversationId"),
       localDatabase.getSetting("theme"),
       localDatabase.getSetting("selectedModel"),
       localDatabase.getSetting("memoryEnabled"),
       localDatabase.getSetting("generationConfig"),
-      localDatabase.getSetting("performanceMode")
+      localDatabase.getSetting("performanceMode"),
+      localDatabase.getSetting("languageMode"),
+      localDatabase.getSetting("fixedLanguage"),
+      localDatabase.getSetting("reasoningMode")
     ]);
     chatController.manager.restore(conversations, activeConversationId);
     if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
@@ -785,7 +782,6 @@ async function initializeLocalPersistence() {
     const enabled = memoryEnabled !== false;
     memoryManager.setEnabled(enabled);
     chatController.setMemoryManager(memoryManager);
-    chatController.setKnowledgeManager(knowledgeManager);
     chatController.setKnowledgeManager(knowledgeManager);
     elements.memoryEnabledInput.checked = enabled;
     await renderMemories();
@@ -799,6 +795,14 @@ async function initializeLocalPersistence() {
       state.performanceMode = savedPerformance;
       elements.performanceModeSelect.value = savedPerformance;
     }
+    if (savedLanguageMode === "fixed" || savedLanguageMode === "auto") state.languageMode = savedLanguageMode;
+    if (["vi-VN", "ru-RU", "en-US", "zh-CN"].includes(savedFixedLanguage)) state.fixedLanguage = savedFixedLanguage;
+    if (typeof savedReasoningMode === "boolean") state.reasoningMode = savedReasoningMode;
+    elements.languageModeSelect.value = state.languageMode;
+    elements.fixedLanguageSelect.value = state.fixedLanguage;
+    elements.reasoningModeInput.checked = state.reasoningMode;
+    chatController.setLanguageMode(state.languageMode, state.fixedLanguage);
+    chatController.setReasoningMode(state.reasoningMode);
     applyGenerationSettings();
     chatController.render();
     elements.localStorageStatus.textContent = conversations.length
@@ -988,6 +992,21 @@ elements.memoryEnabledInput.addEventListener("change", async () => {
 elements.performanceModeSelect.addEventListener("change", async () => {
   state.performanceMode = elements.performanceModeSelect.value;
   await localDatabase.putSetting("performanceMode", state.performanceMode);
+});
+elements.languageModeSelect.addEventListener("change", async () => {
+  state.languageMode = elements.languageModeSelect.value;
+  chatController.setLanguageMode(state.languageMode, state.fixedLanguage);
+  await localDatabase.putSetting("languageMode", state.languageMode);
+});
+elements.fixedLanguageSelect.addEventListener("change", async () => {
+  state.fixedLanguage = elements.fixedLanguageSelect.value;
+  chatController.setLanguageMode(state.languageMode, state.fixedLanguage);
+  await localDatabase.putSetting("fixedLanguage", state.fixedLanguage);
+});
+elements.reasoningModeInput.addEventListener("change", async () => {
+  state.reasoningMode = elements.reasoningModeInput.checked;
+  chatController.setReasoningMode(state.reasoningMode);
+  await localDatabase.putSetting("reasoningMode", state.reasoningMode);
 });
 ["temperatureInput", "topPInput", "topKInput", "contextLimitInput"].forEach((id) => {
   elements[id].addEventListener("change", applyGenerationSettings);

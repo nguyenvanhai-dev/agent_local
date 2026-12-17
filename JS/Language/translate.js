@@ -1,4 +1,8 @@
-export const SUPPORTED_LANGUAGES = Object.freeze(["vi-VN", "ru-RU", "en-US", "zh-CN"]);
+import { LANGUAGE_CONFIG } from "./config/language-config.js";
+
+export const SUPPORTED_LANGUAGES = Object.freeze(
+  LANGUAGE_CONFIG.supportedLanguages.map((language) => language.code)
+);
 
 export function buildTranslationPrompt(text, sourceLanguage, targetLanguage) {
   if (!SUPPORTED_LANGUAGES.includes(sourceLanguage) || !SUPPORTED_LANGUAGES.includes(targetLanguage)) {

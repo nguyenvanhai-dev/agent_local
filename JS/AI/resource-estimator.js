@@ -44,6 +44,7 @@ export function createResourcePlan({
     contextWindow: safeContextWindow,
     kvCacheBytes,
     estimatedTotalBytes,
+    estimatedVramMb: Number.isFinite(model?.estimatedVramMb) ? model.estimatedVramMb : null,
     threads: normalizedMode === PERFORMANCE_MODES.PERFORMANCE ? 8 : 4,
     recommendation: deviceTier === "low"
       ? "Use ECO mode and a 1B model. Do not load larger models when memory is tight."
@@ -61,6 +62,12 @@ export function assessModelFit(plan, capabilities = {}) {
   }
   if (plan.deviceTier === "low" && plan.mode === PERFORMANCE_MODES.PERFORMANCE) {
     return { safe: false, reason: "PERFORMANCE mode is not recommended on low-memory devices." };
+  }
+  if (plan.deviceTier === "low" && plan.estimatedVramMb !== null && plan.estimatedVramMb > 700) {
+    return {
+      safe: false,
+      reason: "This model's published VRAM estimate is too high for the detected low-memory tier. Choose a smaller model or use a more capable device."
+    };
   }
   return { safe: true, reason: plan.recommendation };
 }

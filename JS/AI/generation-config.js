@@ -60,5 +60,6 @@ export function getModelStopSequences(modelId = "") {
   if (/qwen/i.test(modelId)) return ["<|im_end|>", "<|endoftext|>"];
   if (/llama/i.test(modelId)) return ["<|eot_id|>", "<|eom_id|>", "<|end_of_text|>"];
   if (/gemma/i.test(modelId)) return ["<end_of_turn>", "<eos>"];
+  if (/smollm/i.test(modelId)) return ["<|im_end|>", "<|endoftext|>"];
   return ["<|endoftext|>", "</s>", "<eos>"];
 }

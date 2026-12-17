@@ -3,6 +3,75 @@
   "source": "WebLLM v0.2.89 prebuiltAppConfig",
   "models": [
     {
+      "id": "Qwen3-0.6B-q4f16_1-MLC",
+      "name": "Qwen3 0.6B · Q4F16 · multilingual",
+      "runtime": "webllm",
+      "runtimeCompatibility": {
+        "package": "@mlc-ai/web-llm",
+        "version": "0.2.89",
+        "modelId": "Qwen3-0.6B-q4f16_1-MLC"
+      },
+      "estimatedDownloadSizeBytes": null,
+      "estimatedVramMb": 1403.34,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/LICENSE",
+      "hardwareTier": "mid",
+      "languageSupport": ["vi-VN", "ru-RU", "en-US", "zh-CN"],
+      "description": "Pinned WebLLM prebuilt Qwen3 multilingual model. Better Vietnamese coverage than the smaller SmolLM2 baseline; requires about 1.4 GB published VRAM estimate.",
+      "configuration": {
+        "contextWindow": 4096,
+        "quantization": "q4f16_1",
+        "requiredFeatures": []
+      },
+      "repository": "https://huggingface.co/mlc-ai/Qwen3-0.6B-q4f16_1-MLC"
+    },
+    {
+      "id": "SmolLM2-360M-Instruct-q4f16_1-MLC",
+      "name": "SmolLM2 360M Instruct · Q4F16 · very light",
+      "runtime": "webllm",
+      "runtimeCompatibility": {
+        "package": "@mlc-ai/web-llm",
+        "version": "0.2.89",
+        "modelId": "SmolLM2-360M-Instruct-q4f16_1-MLC"
+      },
+      "estimatedDownloadSizeBytes": null,
+      "estimatedVramMb": 376.06,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/blob/main/LICENSE",
+      "hardwareTier": "low",
+      "languageSupport": ["en-US"],
+      "description": "Very small pinned WebLLM model for low-resource devices. Primarily English; not recommended when Vietnamese quality is important.",
+      "configuration": {
+        "contextWindow": 4096,
+        "quantization": "q4f16_1",
+        "requiredFeatures": ["shader-f16"]
+      },
+      "repository": "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC"
+    },
+    {
+      "id": "Qwen3-1.7B-q4f16_1-MLC",
+      "name": "Qwen3 1.7B · Q4F16 · multilingual",
+      "runtime": "webllm",
+      "runtimeCompatibility": {
+        "package": "@mlc-ai/web-llm",
+        "version": "0.2.89",
+        "modelId": "Qwen3-1.7B-q4f16_1-MLC"
+      },
+      "estimatedDownloadSizeBytes": null,
+      "estimatedVramMb": 2036.66,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen3-1.7B/blob/main/LICENSE",
+      "hardwareTier": "high",
+      "languageSupport": ["vi-VN", "ru-RU", "en-US", "zh-CN"],
+      "description": "Larger pinned multilingual Qwen3 model for stronger devices; use when the 0.6B model is too weak and the device has sufficient GPU memory.",
+      "configuration": {
+        "contextWindow": 4096,
+        "quantization": "q4f16_1",
+        "requiredFeatures": []
+      },
+      "repository": "https://huggingface.co/mlc-ai/Qwen3-1.7B-q4f16_1-MLC"
+    },
+    {
       "id": "Llama-3.2-1B-Instruct-q4f16_1-MLC",
       "name": "Llama 3.2 1B Instruct · Q4F16",
       "runtime": "webllm",

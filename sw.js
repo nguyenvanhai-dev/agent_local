@@ -1,4 +1,4 @@
-const CACHE_NAME = "vwuai-shell-v5";
+const CACHE_NAME = "vwuai-shell-v6";
 const EXTERNAL_RUNTIME_CACHE = "vwuai-runtime-v1";
 const APP_FILES = [
   "./",
@@ -16,6 +16,7 @@ const APP_FILES = [
   "./JS/events.js",
   "./JS/AI/device-capability.js",
   "./JS/AI/generation-config.js",
+  "./JS/AI/gpu-error-classifier.js",
   "./JS/AI/resource-estimator.js",
   "./JS/AI/model-catalog.js",
   "./JS/AI/runtime.js",
@@ -32,7 +33,13 @@ const APP_FILES = [
   "./JS/Language/core/language-normalizer.js",
   "./JS/Language/core/language-validator.js",
   "./JS/Language/core/language-engine.js",
+  "./JS/Language/dictionaries/vietkey.js",
+  "./JS/Language/dictionaries/russian.js",
+  "./JS/Language/dictionaries/english-us.js",
+  "./JS/Language/dictionaries/chinese.js",
+  "./JS/Language/config/language-config.js",
   "./JS/Language/translate.js",
+  "./JS/Search/web-search.js",
   "./JS/Knowledge/chunker.js",
   "./JS/Knowledge/local-embeddings.js",
   "./JS/Knowledge/knowledge-manager.js",
@@ -41,6 +48,8 @@ const APP_FILES = [
   "./JS/Chat/conversation-manager.js",
   "./JS/Chat/message-renderer.js",
   "./JS/Chat/streaming.js",
+  "./JS/Chat/generation-gate.js",
+  "./JS/Chat/repetition-guard.js",
   "./Data/app-config.json",
   "./Data/model-catalog.json"
 ];
@@ -75,9 +84,8 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const requestUrl = new URL(event.request.url);
   const isShellAsset = requestUrl.origin === self.location.origin;
-  const isRuntimeAsset =
-    ["esm.run", "cdn.jsdelivr.net"].includes(requestUrl.hostname)
-    && /\.(?:js|mjs|wasm)(?:$|\?)/.test(requestUrl.pathname);
+  const isRuntimeAsset = requestUrl.hostname === "esm.run"
+    || (requestUrl.hostname === "cdn.jsdelivr.net" && /\.(?:js|mjs|wasm)$/.test(requestUrl.pathname));
   if (!isShellAsset && !isRuntimeAsset) {
     return;
   }
