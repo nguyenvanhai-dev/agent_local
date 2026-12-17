@@ -20,7 +20,7 @@ The Xiaomi 12T Pro uses a Qualcomm Snapdragon 8+ Gen 1 / Adreno 730 GPU. WebLLM'
 - **Compatibility warning, not a device block:** The upstream report justifies warning Android Qualcomm/Adreno users, but not rejecting every matching adapter. The current runtime proceeds with WebLLM and reports the risk.
 - **CPU fallback requires GGUF weights:** WebLLM and `@wllama/wllama` use separate runtimes and model formats. The settings/model manager now provides a direct CPU fallback action, but it cannot convert or reuse WebLLM weights; the user must provide a compatible GGUF model.
 - **Utilization percentages are unavailable:** Browser APIs do not expose per-tab CPU/GPU load. Settings show the active runtime and which processor it uses, while displaying `—%` instead of inventing a measurement.
-- **Memory gating is coarse:** `JS/AI/resource-estimator.js` blocks estimates above 700 MB only when `navigator.deviceMemory` classifies the device as `low`. An Android browser reporting 8 GB can bypass that gate even though Android shares system RAM with the GPU and its usable GPU budget is lower and dynamic.
+- **Memory reporting is advisory:** Web APIs do not expose reliable free system RAM or VRAM. Catalog/device estimates therefore produce a confirmation warning rather than a hard compatibility claim. GGUF minimum estimates add file size and FP16 KV cache only when required architecture metadata is available; runtime overhead, fragmentation, and GPU/system shared memory are not included.
 - **Runtime context plan was not passed to WebLLM:** `JS/app.js` computed a performance plan, but previously `LocalAIRuntime.loadModel()` and `inference-worker.js` passed only the model ID to `engine.reload()`. This audit now forwards `context_window_size` from ECO/BALANCED/PERFORMANCE to WebLLM's supported `reload(modelId, chatOpts)` API, so ECO's 2048-token window can reduce allocation. Upstream issue #836 reported the Adreno failure across context settings, so this is a memory-pressure mitigation, not a fix for the driver/kernel compatibility issue.
 - **The size estimate is not a guarantee:** The pinned registry estimates Qwen3 0.6B at 1403.34 MB, Qwen3 1.7B at 2036.66 MB, and SmolLM2 360M at 376.06 MB. The upstream Adreno report says the error occurred across different model sizes, so a smaller model may reduce memory pressure but is not a proven fix for this driver/runtime issue.
 - **Classification and cleanup are otherwise present:** The app recognizes both the external-Instance signature and common device-lost text; the WebLLM runtime tears down the worker for these errors. The recurring error is therefore not evidence that the worker is intentionally left running with the same invalid GPU buffer.
@@ -30,11 +30,22 @@ The Xiaomi 12T Pro uses a Qualcomm Snapdragon 8+ Gen 1 / Adreno 730 GPU. WebLLM'
 - Initially added an Android Qualcomm/Adreno adapter block based on the upstream device-loss issue; the later user-requested change removed that block and retained only a warning.
 - Updated Android device-loss guidance to clarify that the error is not a hardware diagnosis and point to a compatible GGUF/WASM CPU model.
 - Added runtime-aware CPU/GPU roles and a CPU fallback action to Settings; actual processor utilization percentages remain unavailable in browser APIs.
+- Follow-up platform work adds AUTO/GPU/CPU preference, a two-consecutive-GPU-failure retry cap, GGUF v2/v3 metadata and shard validation, streaming OPFS download/install, optional SHA-256 verification, and device capability profiling. AUTO may switch to a separately installed GGUF after recognized WebGPU failures; it does not replay the interrupted chat answer.
 - Passed the selected resource plan's context window through `LocalAIRuntime` into WebLLM's documented reload options.
 - Added regression cases for Android Adreno detection, a non-Android adapter, and Android browsers that conceal adapter details.
 - Existing source already reset the WebLLM worker on recognized device loss; this audit retains that cleanup behavior.
 
 The best-effort warning relies on adapter metadata that browsers may hide. When Android adapter details are unavailable, the runtime cannot reliably identify the GPU in advance; a later device-loss message still explains the compatibility risk and CPU/GGUF alternative.
+
+## Current runtime selection and GGUF handling
+
+- `AUTO` uses WebGPU when the browser supplies an adapter. It selects CPU/WASM when WebGPU is unavailable and a GGUF is already installed. On recognized device-loss/resource errors, it can attempt one separately installed GGUF runtime; a failed/partial answer is not replayed. A successful WebGPU model load resets the consecutive failure count.
+- `GPU` selects WebLLM/WebGPU only. `CPU` requires a GGUF model and runs through the separate Wllama/WebAssembly worker. Switching formats never reuses or converts model weights.
+- WebGPU failures are classified as device loss/buffer-map failure, validation error, unavailable adapter, or resource exhaustion. Two consecutive recognized GPU failures stop further attempts for that page session; reload is required for another deliberate attempt.
+- GGUF inspection reads at most 16 MiB of header/metadata and requires format v2/v3, architecture and tokenizer metadata; numbered shard sets must be complete. This is a structural check, not a proof of runtime architecture support. Wllama must successfully load the weights before the app reports them loaded.
+- URL downloads require HTTPS, browser CORS permission, a GGUF magic header, and non-HTML content. They stream into OPFS, support retry/resume when valid Range responses are exposed, and optionally verify an incremental SHA-256. A direct download is capped at 32 GiB; local upload has no such downloader cap.
+- Model files are stored in OPFS and model metadata in a separate IndexedDB database. If OPFS is unavailable, local uploads can still be passed directly to the CPU runtime for the current page session, but cannot be installed persistently.
+- No default GGUF model is registered: the test environment could not verify a specific repository's license, immutable revision, file size, and Wllama compatibility together. Hugging Face selection and custom HTTPS import remain available.
 
 ## Repository inventory
 

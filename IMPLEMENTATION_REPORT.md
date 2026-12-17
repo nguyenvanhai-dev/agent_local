@@ -48,3 +48,33 @@
 - RAG embeddings are lightweight lexical vectors, not a full transformer embedding model.
 - LoRA/QLoRA training is external and not implemented in GitHub Pages.
 - Offline model weights require an initial network download and browser cache support.
+
+## Local platform upgrade (2026-12-17)
+
+### Changes in this update
+
+- **P1 Runtime:** added persisted AUTO/GPU/CPU preference; AUTO uses a browser-provided WebGPU adapter for WebLLM when available, otherwise uses an installed GGUF/WASM model. After recognized WebGPU device-loss, unavailable-adapter, or resource errors, AUTO may load a separately installed GGUF model. It does not convert/retry the interrupted chat prompt. Consecutive GPU failures are capped at two before a page reload is required; a successful model load resets the counter.
+- **P2 GGUF validation/resources:** validates GGUF v2/v3 magic/version/header, bounded metadata, `general.architecture`, tokenizer vocabulary, and complete numbered shard sets. Reports runtime compatibility as unknown until Wllama actually loads the weights. Estimates file bytes plus FP16 KV-cache bytes only when layer/head metadata is available; runtime overhead, allocator fragmentation, and device-shared memory are excluded. Approximate low-memory warnings ask for confirmation rather than claiming exact available RAM/VRAM.
+- **P3 Downloader:** added HTTPS-only streaming downloads to OPFS, Range-based retry/resume when supported, CORS/network error reporting, content-type and GGUF magic checks, progress/speed, cancellation, optional incremental SHA-256 verification, and checks against local/private hostname and literal-IP patterns including redirects. No full model is Base64-encoded or assembled in JavaScript memory.
+- **P4 Storage:** stores installed GGUF files in OPFS and records source, format version, size, validation metadata, and active selection in a separate IndexedDB database. Local uploads stream into OPFS; if persistent storage is unavailable they remain loadable for the current session with an explicit warning. Installed GGUFs can be activated and removed.
+- **P5 UI:** the model picker is a mobile Model Center with one-click WebLLM load/install, GGUF upload, Hugging Face selection, direct URL/checksum download, progress/cancel controls, and installed-model management. Settings now persist runtime preference and Advanced Settings for context and CPU/WASM threads.
+- **P6 Device profile:** reports browser-exposed CPU architecture/cores/device-memory estimate, WebGPU features/limits, WASM SIMD, cross-origin-isolated threading, and a cautious model recommendation. Hidden values are reported as unavailable.
+- **P7 Cache:** bumped the application shell to v19 and included the new first-party runtime/model-management modules.
+
+### Modified/added files
+
+- Modified: `CHANGELOG.md`, `CSS/components.css`, `Data/app-config.json`, `Data/model-catalog.json`, `GPU_RUNTIME_AUDIT.md`, `IMPLEMENTATION_REPORT.md`, `JS/AI/device-capability.js`, `JS/AI/gguf-inference-worker.js`, `JS/AI/gpu-error-classifier.js`, `JS/AI/model-catalog.js`, `JS/AI/resource-estimator.js`, `JS/AI/runtime.js`, `JS/app.js`, `README.md`, `index.html`, `sw.js`, `tests/p1-p2-core.test.mjs`.
+- Added: `JS/AI/gguf-downloader.js`, `JS/AI/gguf-validator.js`, `JS/AI/model-storage.js`, `JS/AI/runtime-mode.js`, `JS/AI/sha256.js`, `TEST_REPORT.md`, `tests/runtime-model-center.test.mjs`.
+
+### Limitations and honest status
+
+- No GGUF model weights, real WebGPU adapter, Android device, or physical laptop test target was available. Snapdragon 8+ Gen 1/Adreno 730, Dimensity 800/Mali-G57, low-memory Android, and laptop CPU/GPU runtime tests remain **not run**.
+- The curated catalog still contains verified WebLLM entries only. No GGUF model was promoted into the default library because this environment could not verify an actual GGUF repository's license, immutable revision, file size, and Wllama runtime compatibility. GGUF remains available through validated custom upload, Hugging Face discovery, and direct HTTPS URL.
+- Browser APIs cannot give reliable free RAM/VRAM or per-tab CPU/GPU percentages. Resource estimates are lower bounds/advisories, not load guarantees.
+- Automatic CPU fallback requires a separately installed GGUF model. It loads for subsequent turns; it does not silently replay a partially generated assistant response.
+- Direct GGUF download requires OPFS, cross-origin CORS access, and a server with range support for resume. Servers that hide Range headers, return HTML, or omit CORS are reported as failed. Upload inference may still work without persistent OPFS.
+- Browser code cannot reliably resolve or police arbitrary DNS records; hostname/IP checks are not a defense against every DNS-rebinding or compromised public host. Users should download models only from trusted sources.
+- A shard set can be uploaded together. Selecting one shard from a split repository is rejected as incomplete; the app does not download all shards as one atomic operation yet.
+- Model architecture/tokenizer metadata is checked, but only the actual pinned runtime load can confirm support. Unknown or rejected architectures are not labeled compatible.
+
+For exact validation results, see `TEST_REPORT.md`.

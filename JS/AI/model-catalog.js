@@ -85,7 +85,7 @@ export class ModelCatalog {
     const encodedRepository = normalizedRepository.split("/").map(encodeURIComponent).join("/");
     let response;
     try {
-      response = await fetch(`${HUGGING_FACE_API}${encodedRepository}`, { signal });
+      response = await fetch(`${HUGGING_FACE_API}${encodedRepository}?blobs=true`, { signal });
     } catch (error) {
       if (error?.name === "AbortError") throw error;
       throw new ModelCatalogError("Could not reach Hugging Face. Check your connection and try again.", "NETWORK_ERROR");
@@ -103,13 +103,19 @@ export class ModelCatalog {
     const details = await response.json();
     const siblings = Array.isArray(details.siblings) ? details.siblings : [];
     const files = siblings
-      .map((file) => file?.rfilename)
-      .filter((name) =>
-        typeof name === "string"
-        && /\.gguf$/i.test(name)
-        && !/(?:mmproj|lora|adapter)/i.test(name)
+      .filter((file) =>
+        typeof file?.rfilename === "string"
+        && /\.gguf$/i.test(file.rfilename)
+        && !/(?:mmproj|lora|adapter)/i.test(file.rfilename)
       )
-      .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+      .map((file) => ({
+        name: file.rfilename,
+        sizeBytes: Number.isFinite(file.size) ? file.size : Number.isFinite(file.lfs?.size) ? file.lfs.size : null
+      }))
+      .filter(({ name }) =>
+        typeof name === "string"
+      )
+      .sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
     if (!files.length) {
       throw new ModelCatalogError("This repository has no usable .gguf model file. WebLLM-format files cannot be loaded by the GGUF runtime.", "GGUF_NOT_FOUND");
     }

@@ -47,7 +47,27 @@ export async function detectWebGPU(navigatorObject = globalThis.navigator, secur
       apiSupported: true,
       status: "available",
       adapterAvailable: true,
-      adapterInfo: readAdapterInfo(adapter)
+      adapterInfo: readAdapterInfo(adapter),
+      features: (() => {
+        try {
+          return adapter.features ? [...adapter.features] : [];
+        } catch {
+          return [];
+        }
+      })(),
+      limits: (() => {
+        try {
+          const limits = adapter.limits;
+          if (!limits) return null;
+          return Object.fromEntries(
+            ["maxBufferSize", "maxStorageBufferBindingSize", "maxComputeWorkgroupsPerDimension"]
+              .filter((key) => Number.isFinite(limits[key]))
+              .map((key) => [key, limits[key]])
+          );
+        } catch {
+          return null;
+        }
+      })()
     };
   } catch {
     return { apiSupported: true, status: "error", adapterAvailable: null, adapterInfo: null };
@@ -128,6 +148,57 @@ function isWorkerAvailable() {
   }
 }
 
+function supportsWasmSimd() {
+  if (typeof globalThis.WebAssembly?.validate !== "function") return false;
+  const moduleBytes = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+    0x03, 0x02, 0x01, 0x00,
+    0x0a, 0x09, 0x01, 0x07, 0x00, 0x41, 0x00, 0xfd, 0x0f, 0x1a, 0x0b
+  ]);
+  return globalThis.WebAssembly.validate(moduleBytes);
+}
+
+async function detectCpuArchitecture(navigatorObject) {
+  const userAgentData = readProperty(navigatorObject, "userAgentData").value;
+  if (typeof userAgentData?.getHighEntropyValues !== "function") return null;
+  try {
+    const values = await userAgentData.getHighEntropyValues(["architecture", "bitness"]);
+    return {
+      architecture: typeof values.architecture === "string" ? values.architecture : null,
+      bitness: typeof values.bitness === "string" ? values.bitness : null
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function detectWasmThreading() {
+  try {
+    return globalThis.crossOriginIsolated === true
+      && typeof SharedArrayBuffer === "function"
+      && typeof Atomics === "object";
+  } catch {
+    return false;
+  }
+}
+
+function estimateModelRecommendation(deviceMemory, hardwareConcurrency, webGPU) {
+  if (Number.isFinite(deviceMemory) && deviceMemory <= 2) {
+    return "Low-memory estimate: prefer a small quantized GGUF, short context, and CPU/WASM. Browser-reported memory is approximate.";
+  }
+  if (Number.isFinite(deviceMemory) && deviceMemory <= 4) {
+    return "Conservative estimate: try a small quantized model first; GPU capability does not guarantee available memory.";
+  }
+  if (webGPU.adapterAvailable === true && Number.isFinite(deviceMemory) && deviceMemory >= 8) {
+    return "WebGPU is available and reported system memory is higher; try a small model first. Fit remains runtime-dependent.";
+  }
+  if (Number.isFinite(hardwareConcurrency) && hardwareConcurrency >= 8) {
+    return "A multi-core CPU was reported; a compatible quantized GGUF may be practical, but performance varies by device.";
+  }
+  return "Device data is incomplete. Start with the smallest compatible model; browser APIs cannot guarantee free RAM or VRAM.";
+}
+
 function buildCompatibility(secureContext, webGPU, workerSupported, indexedDBSupported, storage) {
   const warnings = [];
   if (!secureContext) warnings.push("A secure context (HTTPS or localhost) is required for local browser capabilities.");
@@ -145,17 +216,17 @@ function buildCompatibility(secureContext, webGPU, workerSupported, indexedDBSup
     warnings.push("The browser could not access OPFS.");
   }
 
-  const coreRequirementsMet = secureContext && webGPU.adapterAvailable === true && workerSupported;
+  const coreRequirementsMet = secureContext && workerSupported;
   const storageFeaturesMet = indexedDBSupported
     && storage.supported
     && storage.estimateStatus === "available"
     && storage.opfs.status === "available";
-  const status = !coreRequirementsMet ? "limited" : storageFeaturesMet ? "supported" : "partial";
+  const status = !coreRequirementsMet ? "limited" : storageFeaturesMet && webGPU.adapterAvailable ? "supported" : "partial";
   const label = status === "supported"
-    ? "Core browser, GPU, and storage capabilities detected"
+    ? "Browser, WebGPU, and local storage capabilities detected"
     : status === "partial"
-      ? "Core GPU capabilities detected; storage support is partial"
-      : "Limited compatibility for local inference";
+      ? "CPU/WASM browser capabilities detected; GPU or storage support is partial"
+      : "Limited browser compatibility for local inference";
 
   return { status, label, warnings };
 }
@@ -171,6 +242,17 @@ export async function detectDeviceCapabilities({
     detectStorageCapabilities(navigatorObject, secureContext)
   ]);
   const compatibility = buildCompatibility(secureContext, webGPU, workerSupported, indexedDBSupported, storage);
+  const deviceMemoryGb = Number.isFinite(navigatorObject?.deviceMemory)
+    ? navigatorObject.deviceMemory
+    : null;
+  const hardwareConcurrency = Number.isFinite(navigatorObject?.hardwareConcurrency)
+    ? navigatorObject.hardwareConcurrency
+    : null;
+  const [cpuArchitecture, wasmThreads] = await Promise.all([
+    detectCpuArchitecture(navigatorObject),
+    detectWasmThreading()
+  ]);
+  const wasmSimd = supportsWasmSimd();
 
   return {
     checkedAt: new Date().toISOString(),
@@ -179,6 +261,18 @@ export async function detectDeviceCapabilities({
     workerSupported,
     indexedDBSupported,
     storage,
+    deviceProfile: {
+      cpuArchitecture,
+      logicalCores: hardwareConcurrency,
+      reportedDeviceMemoryGb: deviceMemoryGb,
+      memoryEstimateIsApproximate: true,
+      webGPUFeatures: webGPU.adapterAvailable && Array.isArray(webGPU.features)
+        ? webGPU.features
+        : null,
+      wasmSimd,
+      wasmThreads,
+      modelRecommendation: estimateModelRecommendation(deviceMemoryGb, hardwareConcurrency, webGPU)
+    },
     compatibility,
     inference: {
       ready: false,

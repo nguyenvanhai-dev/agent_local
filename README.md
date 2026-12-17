@@ -56,6 +56,26 @@ After the first successful visit, the service worker caches the application shel
 - WebGPU and model fit depend on the browser and device. Android Qualcomm Adreno devices are not blocked: the app shows a compatibility warning and still attempts WebLLM. If device loss occurs, use the CPU fallback control to choose a GGUF/WASM model. WebLLM and GGUF use different model formats/weights, so switching cannot preserve the same model unless a compatible GGUF file is available. Some browsers hide GPU identity, making the warning best-effort.
 - Browsers may retain runtime/model artifacts according to their storage policies. Conversation and setting data are stored separately in IndexedDB.
 
+## Model Center và runtime thích ứng / Model Center and adaptive runtime
+
+**VI:**
+- Chọn `AUTO`, `GPU` hoặc `CPU` trong Settings. AUTO thử WebLLM/WebGPU khi browser cấp adapter; khi không có adapter, nó dùng model GGUF/WASM đã cài nếu có. Sau lỗi device-loss/resource được nhận diện, AUTO có thể tải model GGUF riêng đã cài cho các lượt tiếp theo; câu trả lời bị ngắt không tự phát lại. Snapdragon/Adreno không bị ép chạy CPU khi WebGPU hoạt động.
+- WebGPU gặp tối đa hai lỗi liên tiếp trước khi app ngừng thử lại trong phiên trang đó. Tải model thành công sẽ đặt lại bộ đếm. CPU cần weights GGUF riêng; WebLLM weights không thể chuyển đổi tự động.
+- Model Center kiểm tra GGUF v2/v3, header, architecture, tokenizer và shard được chọn. Metadata chỉ đủ để sàng lọc; tương thích cuối cùng chỉ được biết sau khi runtime Wllama tải model thành công. Tải một shard thiếu sẽ bị từ chối.
+- GGUF được stream vào OPFS, metadata được lưu riêng trong IndexedDB. Nếu OPFS không khả dụng, file upload vẫn có thể chạy cho phiên hiện tại nhưng không được cài bền vững. Tải URL yêu cầu HTTPS/CORS; Range resume chỉ hoạt động khi server hỗ trợ và browser để lộ header cần thiết. Checksum SHA-256 là tùy chọn. Hãy chỉ tải từ nguồn tin cậy; browser không thể bảo đảm DNS của mọi hostname luôn trỏ tới IP công khai.
+- Catalog mặc định chỉ có các model WebLLM đã được pin theo cấu hình runtime. Chưa thêm thư viện GGUF mặc định vì chưa xác minh được đồng thời license, revision, kích thước và compatibility thực tế của repository GGUF trong môi trường này.
+- Ước tính bộ nhớ cho GGUF, khi metadata đủ, chỉ cộng kích thước file và KV cache FP16; không bao gồm runtime/fragmentation. API trình duyệt không cung cấp RAM/VRAM trống chính xác. Không có chỉ số phần trăm CPU/GPU theo tab.
+
+**EN:**
+- Choose `AUTO`, `GPU`, or `CPU` in Settings. AUTO tries WebLLM/WebGPU when the browser provides an adapter; without one, it can use an installed GGUF/WASM model. After recognized device-loss/resource failures, AUTO may load a separately installed GGUF for subsequent turns; it does not replay the interrupted answer. Snapdragon/Adreno is not forced onto CPU while WebGPU works.
+- WebGPU retries are stopped after two consecutive classified failures in a page session. A successful model load resets the counter. CPU requires separate GGUF weights; WebLLM weights are not converted automatically.
+- Model Center checks GGUF v2/v3, header, architecture, tokenizer, and selected shard completeness. Metadata checks are a preflight only; compatibility is confirmed only when Wllama successfully loads the model. Incomplete shard sets are rejected.
+- GGUF files stream into OPFS, with separate IndexedDB metadata. If OPFS is unavailable, an uploaded file can still be loaded for the current session but cannot be installed persistently. URL downloads require HTTPS/CORS; Range resume works only when the server supports it and required headers are exposed. SHA-256 verification is optional. Only download from trusted sources; browser code cannot guarantee that every hostname resolves to a public IP.
+- The default library currently contains only WebLLM models pinned to the runtime catalog. No default GGUF library was added because this environment could not jointly verify a GGUF repository's license, immutable revision, size, and actual runtime compatibility.
+- GGUF memory estimates, when metadata permits, add file size and FP16 KV-cache size only; runtime/fragmentation are excluded. Browser APIs do not expose exact free RAM/VRAM or per-tab CPU/GPU percentages.
+
+For implemented details and remaining constraints, see `IMPLEMENTATION_REPORT.md` and `TEST_REPORT.md`.
+
 ## Tính năng và giới hạn / Features and limitations
 
 **VI:**

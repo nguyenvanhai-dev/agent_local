@@ -76,7 +76,7 @@
                 <span class="chevron" aria-hidden="true">⌄</span>
               </button>
               <section class="model-notice" id="modelNotice" aria-labelledby="modelPanelTitle" hidden>
-                <h2 id="modelPanelTitle">Model manager</h2>
+                <h2 id="modelPanelTitle">Model Center</h2>
                 <label class="model-field-label" for="modelSearchInput">Search verified WebLLM models</label>
                 <input class="model-field" id="modelSearchInput" type="search" placeholder="Search models…" autocomplete="off">
                 <label class="model-field-label" for="webllmModelSelect">Verified WebLLM model</label>
@@ -87,17 +87,31 @@
                 <p class="model-status" id="cpuFallbackNotice" hidden>A compatible GGUF model is required for CPU inference; WebLLM model files cannot run in the GGUF runtime.</p>
                 <button class="button button-check model-full-button" id="switchToCpuButton" type="button" hidden>Choose CPU model (GGUF/WASM)</button>
                 <div class="model-actions">
-                  <button class="button button-check" id="loadModelButton" type="button">Load model</button>
+                  <button class="button button-check" id="loadModelButton" type="button">Download &amp; install</button>
                   <button class="button button-check" id="unloadModelButton" type="button" hidden>Unload model</button>
                   <button class="button button-check" id="cancelModelLoadButton" type="button" hidden>Cancel load</button>
                 </div>
                 <button class="button button-check model-cache-delete" id="deleteWebllmCacheButton" type="button" hidden>Remove cached model</button>
                 <p class="model-disclaimer" id="modelDisclaimer">Download size is shown only when verified. Model fit depends on browser, GPU, and available storage.</p>
                 <section class="custom-model-section" aria-labelledby="customModelTitle">
-                  <h3 id="customModelTitle">Import GGUF</h3>
+                  <h3 id="customModelTitle">Custom GGUF</h3>
                   <label class="model-field-label" for="ggufFilesInput">Choose local GGUF file(s)</label>
                   <input class="model-field model-file-input" id="ggufFilesInput" type="file" accept=".gguf,application/octet-stream" multiple>
-                  <button class="button button-check model-full-button" id="loadLocalGgufButton" type="button">Load selected GGUF</button>
+                  <button class="button button-check model-full-button" id="loadLocalGgufButton" type="button">Validate, install &amp; load</button>
+                  <form id="directGgufDownloadForm">
+                    <label class="model-field-label" for="directGgufUrlInput">Or download from a direct HTTPS URL</label>
+                    <input class="model-field" id="directGgufUrlInput" type="url" inputmode="url"
+                           placeholder="https://host.example/model.gguf" autocomplete="url">
+                    <label class="model-field-label" for="ggufChecksumInput">Optional SHA-256 checksum</label>
+                    <input class="model-field" id="ggufChecksumInput" type="text" inputmode="text"
+                           maxlength="64" placeholder="64 hexadecimal characters" autocomplete="off" spellcheck="false">
+                    <div class="model-actions">
+                      <button class="button button-check" id="downloadGgufButton" type="submit">Download &amp; install</button>
+                      <button class="button button-check" id="cancelGgufDownloadButton" type="button" hidden>Cancel</button>
+                    </div>
+                  </form>
+                  <progress class="model-progress" id="ggufDownloadProgress" max="1" hidden></progress>
+                  <p class="model-status" id="ggufDownloadStatus" role="status"></p>
                   <form id="huggingFaceModelForm">
                     <label class="model-field-label" for="huggingFaceRepoInput">Or find a public Hugging Face GGUF</label>
                     <div class="model-inline-field">
@@ -118,6 +132,12 @@
                   <ul class="cached-model-list" id="cachedModelList">
                     <li>Cache details appear after a runtime is initialized.</li>
                   </ul>
+                </section>
+                <section class="model-cache-section" aria-labelledby="installedGgufTitle">
+                  <div class="model-cache-header"><h3 id="installedGgufTitle">Installed GGUF models</h3>
+                    <button class="button button-check" id="refreshInstalledModelsButton" type="button">Refresh</button>
+                  </div>
+                  <ul class="cached-model-list" id="installedGgufList"><li>Installed models appear here when OPFS is available.</li></ul>
                 </section>
               </section>
             </div>
@@ -221,6 +241,13 @@
             <option value="balanced" selected>BALANCED</option>
             <option value="performance">PERFORMANCE</option>
           </select>
+          <label for="runtimeModeSelect">Runtime preference</label>
+          <select id="runtimeModeSelect" class="model-field">
+            <option value="auto" selected>AUTO — use available selected model/runtime</option>
+            <option value="gpu">GPU — WebLLM / WebGPU</option>
+            <option value="cpu">CPU — installed GGUF / WASM</option>
+          </select>
+          <p>GPU mode does not imply a device is compatible. AUTO tries WebGPU when available; it uses CPU only with a separately installed GGUF model.</p>
           <label for="temperatureInput">Temperature</label>
           <input id="temperatureInput" class="model-field" type="number" min="0" max="2" step="0.05" value="0.7">
           <label for="topPInput">Top-p</label>
@@ -229,6 +256,19 @@
           <input id="topKInput" class="model-field" type="number" min="0" max="200" step="1" value="40">
           <label for="contextLimitInput">Context messages</label>
           <input id="contextLimitInput" class="model-field" type="number" min="4" max="200" step="2" value="24">
+          <details class="advanced-settings">
+            <summary>Advanced settings</summary>
+            <label for="contextWindowSelect">Model context window</label>
+            <select id="contextWindowSelect" class="model-field">
+              <option value="1024">1,024 tokens</option>
+              <option value="2048">2,048 tokens</option>
+              <option value="4096" selected>4,096 tokens</option>
+              <option value="8192">8,192 tokens</option>
+            </select>
+            <label for="cpuThreadsInput">CPU/WASM threads</label>
+            <input id="cpuThreadsInput" class="model-field" type="number" min="1" max="32" step="1" value="4">
+            <p>Thread count is a runtime request, not a guarantee; multithreaded WASM may require cross-origin isolation that GitHub Pages does not configure.</p>
+          </details>
           <label for="languageModeSelect">Reply language mode</label>
           <select id="languageModeSelect" class="model-field">
             <option value="auto" selected>Auto-detect language</option>
@@ -317,8 +357,13 @@
             <div><dt>IndexedDB</dt><dd id="indexedDBStatus">Not checked</dd></div>
             <div><dt>Storage API</dt><dd id="storageApiStatus">Not checked</dd></div>
             <div><dt>OPFS</dt><dd id="opfsStatus">Not checked</dd></div>
+            <div><dt>CPU architecture</dt><dd id="cpuArchitectureStatus">Not checked</dd></div>
+            <div><dt>Logical CPU cores</dt><dd id="logicalCoresStatus">Not checked</dd></div>
+            <div><dt>Reported device memory</dt><dd id="reportedMemoryStatus">Not checked</dd></div>
+            <div><dt>WASM SIMD / threads</dt><dd id="wasmCapabilitiesStatus">Not checked</dd></div>
             <div><dt>Estimated usage</dt><dd id="storageUsage">Not checked</dd></div>
             <div><dt>Estimated quota</dt><dd id="storageQuota">Not checked</dd></div>
+            <div class="capability-wide"><dt>Model recommendation</dt><dd id="modelRecommendationStatus">Not checked</dd></div>
             <div class="capability-wide"><dt>Local inference readiness</dt><dd id="inferenceStatus">Not checked</dd></div>
           </dl>
           <p class="adapter-details" id="adapterDetails" hidden></p>

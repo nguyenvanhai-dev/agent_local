@@ -61,13 +61,47 @@ export function assessModelFit(plan, capabilities = {}) {
     return { safe: false, reason: "A secure context is required for local inference." };
   }
   if (plan.deviceTier === "low" && plan.mode === PERFORMANCE_MODES.PERFORMANCE) {
-    return { safe: false, reason: "PERFORMANCE mode is not recommended on low-memory devices." };
+    return {
+      safe: true,
+      requiresConfirmation: true,
+      reason: "PERFORMANCE mode is not recommended for a browser reporting low device memory. Browser memory values are approximate and do not report free RAM/VRAM."
+    };
   }
   if (plan.deviceTier === "low" && plan.estimatedVramMb !== null && plan.estimatedVramMb > 700) {
     return {
-      safe: false,
-      reason: "This model's published VRAM estimate is too high for the detected low-memory tier. Choose a smaller model or use a more capable device."
+      safe: true,
+      requiresConfirmation: true,
+      reason: `The catalog publishes a ${Math.round(plan.estimatedVramMb)} MB VRAM estimate for this model, while the browser reports a low-memory device tier. This is not a measurement of free memory or a compatibility guarantee.`
     };
   }
   return { safe: true, reason: plan.recommendation };
+}
+
+export function estimateGGUFMemory(validation, contextWindow = 4096) {
+  const weightsBytes = Number.isFinite(validation?.totalBytes) && validation.totalBytes > 0
+    ? validation.totalBytes
+    : null;
+  const metadata = validation?.architectureMetadata ?? {};
+  const layers = metadata.block_count;
+  const embeddingLength = metadata.embedding_length;
+  const attentionHeads = metadata.attention?.head_count;
+  const keyValueHeads = metadata.attention?.head_count_kv || attentionHeads;
+  const headSize = Number.isFinite(embeddingLength) && Number.isFinite(attentionHeads)
+    && attentionHeads > 0 && embeddingLength % attentionHeads === 0
+    ? embeddingLength / attentionHeads
+    : null;
+  const kvCacheBytes = Number.isFinite(layers) && Number.isFinite(keyValueHeads)
+    && Number.isFinite(headSize) && keyValueHeads > 0 && headSize > 0
+    ? Math.ceil(contextWindow) * layers * keyValueHeads * headSize * 4
+    : null;
+  return {
+    weightsBytes,
+    kvCacheBytes,
+    estimatedMinimumBytes: weightsBytes !== null && kvCacheBytes !== null
+      ? weightsBytes + kvCacheBytes
+      : null,
+    note: kvCacheBytes === null
+      ? "GGUF metadata did not expose enough architecture fields to estimate KV cache. The model file size alone is not a RAM requirement."
+      : "Minimum estimate = model file bytes + FP16 KV cache. Runtime overhead, allocator fragmentation, and device-shared memory are not included."
+  };
 }

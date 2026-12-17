@@ -2,17 +2,21 @@ import { APP_CONFIG } from "./config.js";
 import { initializeEvents } from "./events.js";
 import { initializeRouter } from "./router.js";
 import { chatController } from "./Chat/chat-controller.js";
-import { detectDeviceCapabilities, formatBytes } from "./AI/device-capability.js";
+import { detectDeviceCapabilities, detectWebGPU, formatBytes } from "./AI/device-capability.js";
 import { inspectWebGPUCompatibility } from "./AI/webgpu-compatibility.js";
 import { LocalAIRuntime } from "./AI/runtime.js";
 import { GGUFLocalRuntime } from "./AI/gguf-runtime.js";
 import { ModelCatalog } from "./AI/model-catalog.js";
 import { LocalDatabase } from "./Storage/local-database.js";
-import { createResourcePlan, assessModelFit, PERFORMANCE_MODES } from "./AI/resource-estimator.js";
+import { createResourcePlan, assessModelFit, estimateGGUFMemory, PERFORMANCE_MODES } from "./AI/resource-estimator.js";
 import { MemoryManager } from "./Memory/memory-manager.js";
 import { normalizeGenerationConfig } from "./AI/generation-config.js";
 import { KnowledgeManager } from "./Knowledge/knowledge-manager.js";
 import { exportJsonl } from "./FineTuning/dataset-builder.js";
+import { validateGGUFFiles } from "./AI/gguf-validator.js";
+import { downloadGGUF, removeStagedGGUF } from "./AI/gguf-downloader.js";
+import { ModelStorage } from "./AI/model-storage.js";
+import { chooseRuntime, normalizeRuntimeMode } from "./AI/runtime-mode.js";
 
 const state = {
   theme: window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light",
@@ -24,9 +28,15 @@ const state = {
   catalogModels: [],
   saveTimer: null,
   performanceMode: PERFORMANCE_MODES.BALANCED,
+  contextWindow: 4096,
+  cpuThreads: 4,
   languageMode: "auto",
   fixedLanguage: "vi-VN",
-  reasoningMode: true
+  reasoningMode: true,
+  runtimeMode: "auto",
+  downloadController: null,
+  autoFallbackPromise: null,
+  activeInstalledModelId: null
 };
 
 const elements = {
@@ -56,6 +66,9 @@ const elements = {
   clearMemoriesButton: document.querySelector("#clearMemoriesButton"),
   memoryList: document.querySelector("#memoryList"),
   performanceModeSelect: document.querySelector("#performanceModeSelect"),
+  runtimeModeSelect: document.querySelector("#runtimeModeSelect"),
+  contextWindowSelect: document.querySelector("#contextWindowSelect"),
+  cpuThreadsInput: document.querySelector("#cpuThreadsInput"),
   activeRuntimeSummary: document.querySelector("#activeRuntimeSummary"),
   cpuRuntimeRole: document.querySelector("#cpuRuntimeRole"),
   gpuRuntimeRole: document.querySelector("#gpuRuntimeRole"),
@@ -95,7 +108,16 @@ const elements = {
   huggingFaceGgufSelect: document.querySelector("#huggingFaceGgufSelect"),
   loadHuggingFaceModelButton: document.querySelector("#loadHuggingFaceModelButton"),
   refreshModelCacheButton: document.querySelector("#refreshModelCacheButton"),
-  cachedModelList: document.querySelector("#cachedModelList")
+  cachedModelList: document.querySelector("#cachedModelList"),
+  directGgufDownloadForm: document.querySelector("#directGgufDownloadForm"),
+  directGgufUrlInput: document.querySelector("#directGgufUrlInput"),
+  ggufChecksumInput: document.querySelector("#ggufChecksumInput"),
+  ggufDownloadStatus: document.querySelector("#ggufDownloadStatus"),
+  ggufDownloadProgress: document.querySelector("#ggufDownloadProgress"),
+  cancelGgufDownloadButton: document.querySelector("#cancelGgufDownloadButton"),
+  downloadGgufButton: document.querySelector("#downloadGgufButton"),
+  installedGgufList: document.querySelector("#installedGgufList"),
+  refreshInstalledModelsButton: document.querySelector("#refreshInstalledModelsButton")
 };
 
 function setTheme(theme) {
@@ -114,6 +136,26 @@ function setTheme(theme) {
   if (typeof localDatabase !== "undefined") {
     localDatabase.putSetting("theme", state.theme).catch(() => {});
   }
+}
+
+function confirmModelFit(plan, capabilities, ggufValidation = null) {
+  const fit = assessModelFit(plan, capabilities);
+  if (!fit.safe) throw new Error(fit.reason);
+  const warnings = fit.requiresConfirmation ? [fit.reason] : [];
+  const estimate = ggufValidation ? estimateGGUFMemory(ggufValidation, plan.contextWindow) : null;
+  const reportedMemory = Number(navigator.deviceMemory);
+  if (
+    estimate
+    && estimate.estimatedMinimumBytes !== null
+    && Number.isFinite(reportedMemory)
+    && estimate.estimatedMinimumBytes > reportedMemory * 1024 ** 3
+  ) {
+    warnings.push("The estimated model-file plus KV-cache minimum exceeds the browser's approximate total device-memory report. This is not a measurement of free RAM/VRAM and omits runtime overhead.");
+  }
+  if (warnings.length && !window.confirm(`${warnings.join("\n\n")}\n\nContinue loading?`)) {
+    throw new Error("Model loading was cancelled after the resource warning.");
+  }
+  return estimate;
 }
 
 function handleRoute(route) {
@@ -241,6 +283,193 @@ function renderRuntimeStatus(status) {
 
   chatController.updateRuntimeControls();
   renderInferenceReadiness();
+  maybeAutoFallback(status);
+}
+
+async function maybeAutoFallback(status) {
+  if (
+    state.runtimeMode !== "auto"
+    || state.activeRuntime !== runtime
+    || status.state !== "error"
+    || !["GPU_DEVICE_LOST", "WEBGPU_UNAVAILABLE", "INSUFFICIENT_GPU_RESOURCES", "MODEL_DISPOSED"].includes(status.errorCode)
+    || state.autoFallbackPromise
+  ) return;
+  state.autoFallbackPromise = (async () => {
+    try {
+      const installed = await modelStorage.list();
+      const candidate = installed.find((model) => !model.active) ?? installed[0];
+      if (!candidate) {
+        elements.modelStatus.textContent = `${status.message} AUTO could not switch to CPU because no GGUF model is installed.`;
+        return;
+      }
+      elements.modelStatus.textContent = `${status.message} AUTO is switching to the installed GGUF/WASM model.`;
+      await loadStoredGGUF(candidate.id);
+      showNotification("WebGPU failed; AUTO loaded the installed GGUF model on CPU. The interrupted response was not retried.");
+    } catch (error) {
+      elements.modelStatus.textContent = error instanceof Error
+        ? `WebGPU failed and AUTO could not load CPU fallback: ${error.message}`
+        : "WebGPU failed and AUTO could not load CPU fallback.";
+    } finally {
+      state.autoFallbackPromise = null;
+    }
+  })();
+  await state.autoFallbackPromise;
+}
+
+async function loadStoredGGUF(id) {
+  const records = await modelStorage.list();
+  const record = records.find((entry) => entry.id === id);
+  if (!record) throw new Error("The selected GGUF model is no longer installed.");
+  const files = await modelStorage.getFiles(id);
+  const validation = await validateGGUFFiles(files);
+  const plan = getResourcePlan();
+  const estimate = confirmModelFit(plan, {
+    workerSupported: typeof Worker === "function",
+    secureContext: globalThis.isSecureContext === true
+  }, validation);
+  await activateRuntime(ggufRuntime);
+  if (ggufRuntime.modelLoaded) await ggufRuntime.unload();
+  await ggufRuntime.loadLocalFiles(files, {
+    contextWindow: plan.contextWindow,
+    threads: plan.threads
+  });
+  state.activeInstalledModelId = id;
+  await modelStorage.setActive(id);
+  await renderInstalledGGUFModels();
+  elements.ggufDownloadStatus.textContent =
+    `Loaded ${record.names.join(", ")} · ${validation.architecture} · ${estimate?.estimatedMinimumBytes === null ? estimate?.note : `minimum estimate ${formatBytes(estimate?.estimatedMinimumBytes)}`}`;
+  return record;
+}
+
+async function renderInstalledGGUFModels() {
+  elements.installedGgufList.replaceChildren();
+  try {
+    const records = await modelStorage.list();
+    if (!records.length) {
+      const item = document.createElement("li");
+      item.textContent = "No installed GGUF models.";
+      elements.installedGgufList.append(item);
+      return;
+    }
+    records.forEach((record) => {
+      const item = document.createElement("li");
+      item.className = "cached-model-item";
+      const details = document.createElement("span");
+      const architecture = record.validation?.architecture || "architecture not recorded";
+      const sourceHost = (() => {
+        try {
+          return new URL(record.source).host;
+        } catch {
+          return "device upload";
+        }
+      })();
+      const revision = record.modelRevision ? ` · revision ${record.modelRevision.slice(0, 12)}` : "";
+      const formatVersion = Number.isInteger(record.formatVersion) ? ` · GGUF v${record.formatVersion}` : "";
+      const quantizationHint = record.names.join(" ").match(/\bQ\d(?:_[A-Z0-9]+)*/i)?.[0];
+      const compatibility = record.active && ggufRuntime.modelLoaded
+        ? "loaded successfully in this session"
+        : "runtime not load-tested";
+      details.textContent =
+        `${record.names.join(", ")} · ${architecture} · ${formatBytes(record.sizeBytes)} · ${sourceHost}` +
+        `${revision}${formatVersion}` +
+        `${quantizationHint ? ` · filename quantization hint ${quantizationHint}` : ""} · ${compatibility}`;
+      const load = document.createElement("button");
+      load.type = "button";
+      load.className = "cached-model-remove";
+      load.textContent = "Activate";
+      load.disabled = record.active && ggufRuntime.modelLoaded;
+      load.addEventListener("click", async () => {
+        try {
+          await loadStoredGGUF(record.id);
+        } catch (error) {
+          displayOperationError(error);
+        }
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "cached-model-remove";
+      remove.textContent = "Delete";
+      remove.disabled = record.active && ggufRuntime.modelLoaded;
+      remove.addEventListener("click", async () => {
+        try {
+          if (record.active && ggufRuntime.modelLoaded) await ggufRuntime.unload();
+          await modelStorage.setActive(null);
+          await modelStorage.remove(record.id);
+          if (state.activeInstalledModelId === record.id) state.activeInstalledModelId = null;
+          await renderInstalledGGUFModels();
+        } catch (error) {
+          displayOperationError(error);
+        }
+      });
+      item.append(details, load, remove);
+      elements.installedGgufList.append(item);
+    });
+  } catch (error) {
+    const item = document.createElement("li");
+    item.textContent = error instanceof Error ? error.message : "Installed model storage is unavailable.";
+    elements.installedGgufList.append(item);
+  }
+}
+
+async function installDownloadedGGUF(url, checksum = null, expectedBytes = null) {
+  if (state.loadingModel) return;
+  state.loadingModel = true;
+  state.downloadController = new AbortController();
+  elements.downloadGgufButton.disabled = true;
+  elements.cancelGgufDownloadButton.hidden = false;
+  elements.ggufDownloadProgress.hidden = false;
+  elements.ggufDownloadProgress.removeAttribute("value");
+  elements.ggufDownloadStatus.textContent = "Validating HTTPS URL and checking Range/CORS while downloading…";
+  let downloaded;
+  let stagingRemoved = false;
+  try {
+    downloaded = await downloadGGUF(url, {
+      signal: state.downloadController.signal,
+      sha256: checksum || null,
+      expectedBytes,
+      onProgress: ({ loaded, total, bytesPerSecond, resumable }) => {
+        if (Number.isFinite(total) && total > 0) {
+          elements.ggufDownloadProgress.value = Math.min(1, loaded / total);
+        } else {
+          elements.ggufDownloadProgress.removeAttribute("value");
+        }
+        elements.ggufDownloadStatus.textContent =
+          `Downloaded ${formatBytes(loaded)}${total ? ` of ${formatBytes(total)}` : ""}` +
+          `${bytesPerSecond ? ` · ${formatBytes(bytesPerSecond)}/s` : ""}` +
+          `${resumable ? " · Range supported" : ""}`;
+      }
+    });
+    const record = await modelStorage.saveFiles([downloaded.file], {
+      source: downloaded.source,
+      validation: downloaded.validation
+    });
+    await removeStagedGGUF(navigator.storage, downloaded.downloadUrl);
+    stagingRemoved = true;
+    await loadStoredGGUF(record.id);
+    elements.ggufDownloadStatus.textContent =
+      `Installed and loaded ${downloaded.name} · SHA-256 ${downloaded.sha256.slice(0, 16)}…`;
+  } catch (error) {
+    let cleanupMessage = "";
+    if (downloaded && !stagingRemoved) {
+      try {
+        await removeStagedGGUF(navigator.storage, downloaded.downloadUrl);
+      } catch (cleanupError) {
+        cleanupMessage = ` Staged model cleanup failed: ${cleanupError instanceof Error ? cleanupError.message : "unknown storage error"}.`;
+      }
+    }
+    elements.ggufDownloadStatus.textContent = error instanceof Error
+      ? `${error.message}${error.name === "AbortError" ? " Partial bytes are retained when possible for a Range resume." : ""}`
+      : "GGUF download or installation failed.";
+    elements.ggufDownloadStatus.textContent += cleanupMessage;
+  } finally {
+    state.downloadController = null;
+    state.loadingModel = false;
+    elements.downloadGgufButton.disabled = false;
+    elements.cancelGgufDownloadButton.hidden = true;
+    elements.cancelGgufDownloadButton.disabled = false;
+    elements.ggufDownloadProgress.hidden = true;
+    if (!state.loadingModel) renderRuntimeStatus(state.activeRuntime?.status ?? runtime.status);
+  }
 }
 
 const runtime = new LocalAIRuntime({
@@ -255,6 +484,14 @@ const ggufRuntime = new GGUFLocalRuntime({
   },
   onCachedModels: renderGGUFCachedModels
 });
+const modelStorage = new ModelStorage();
+
+function getResourcePlan(model = null) {
+  const plan = createResourcePlan({ model, mode: state.performanceMode });
+  plan.contextWindow = Math.min(plan.contextWindow, state.contextWindow);
+  plan.threads = state.cpuThreads;
+  return plan;
+}
 
 function setCapabilityValue(id, text, state = "neutral") {
   const element = document.querySelector(`#${id}`);
@@ -300,6 +537,25 @@ function renderCapabilities(capabilities) {
     error: "Check failed"
   }[storage.opfs.status] ?? "Unavailable";
   setCapabilityValue("opfsStatus", opfsStatus, storage.opfs.status === "available" ? "available" : "unavailable");
+  const profile = capabilities.deviceProfile;
+  setCapabilityValue(
+    "cpuArchitectureStatus",
+    profile.cpuArchitecture
+      ? `${profile.cpuArchitecture.architecture || "unknown"}${profile.cpuArchitecture.bitness ? ` · ${profile.cpuArchitecture.bitness}-bit` : ""}`
+      : "Not exposed by this browser"
+  );
+  setCapabilityValue("logicalCoresStatus", profile.logicalCores ?? "Not exposed by this browser");
+  setCapabilityValue(
+    "reportedMemoryStatus",
+    profile.reportedDeviceMemoryGb === null
+      ? "Not exposed by this browser"
+      : `~${profile.reportedDeviceMemoryGb} GB (approximate; not free RAM)`
+  );
+  setCapabilityValue(
+    "wasmCapabilitiesStatus",
+    `SIMD ${profile.wasmSimd ? "available" : "unavailable"} · threads ${profile.wasmThreads ? "available" : "requires unsupported isolation"}`
+  );
+  setCapabilityValue("modelRecommendationStatus", profile.modelRecommendation);
   setCapabilityValue("storageUsage", storage.estimateStatus === "available" || storage.estimateStatus === "partial"
     ? formatBytes(storage.usageBytes)
     : "Unavailable");
@@ -315,6 +571,12 @@ function renderCapabilities(capabilities) {
     elements.adapterDetails.textContent = webGPU.adapterAvailable
       ? "The browser did not expose adapter details."
       : "No adapter details are available.";
+  }
+  if (webGPU.features?.length) {
+    elements.adapterDetails.textContent += ` · Features: ${webGPU.features.join(", ")}`;
+  }
+  if (webGPU.limits && Object.keys(webGPU.limits).length) {
+    elements.adapterDetails.textContent += ` · Limits: ${Object.entries(webGPU.limits).map(([key, value]) => `${key} ${value}`).join(", ")}`;
   }
   elements.adapterDetails.hidden = false;
 
@@ -403,7 +665,14 @@ function renderSelectedModelDetails() {
   const vram = model.estimatedVramMb === null
     ? "VRAM estimate not published"
     : `Published VRAM estimate ${model.estimatedVramMb} MB`;
-  elements.modelDescription.textContent = `${model.description} ${size}. ${vram}.`;
+  const systemRam = Number.isFinite(model.recommendedSystemRamMb)
+    ? `Recommended system RAM ${model.recommendedSystemRamMb} MB`
+    : "Recommended system RAM not published";
+  const quantization = model.configuration?.quantization || "quantization not published";
+  const runtime = model.runtime === "webllm" ? "WebLLM · WebGPU" : "GGUF · WASM/CPU";
+  elements.modelDescription.textContent =
+    `${model.description} ${size}. ${vram}. ${systemRam}. Quantization ${quantization}. Runtime ${runtime}. ` +
+    `Compatibility is verified only for this catalog/runtime configuration, not for every device.`;
   elements.loadModelButton.disabled = false;
 }
 
@@ -451,17 +720,38 @@ function displayOperationError(error, operation) {
 
 async function loadSelectedWebLLMModel() {
   if (!state.selectedWebLLMModel) return;
+  if (state.runtimeMode === "cpu") {
+    elements.modelStatus.textContent = "CPU mode uses GGUF/WASM weights. Install or activate a GGUF model in Model Center.";
+    openCpuModelPicker();
+    return;
+  }
   state.loadingModel = true;
   try {
-    const plan = createResourcePlan({
-      model: state.selectedWebLLMModel,
-      mode: state.performanceMode
-    });
+    if (state.runtimeMode === "auto") {
+      const capability = await detectWebGPU();
+      const installedModels = await modelStorage.list().catch((error) => {
+        elements.ggufDownloadStatus.textContent = error.message;
+        return [];
+      });
+      const choice = chooseRuntime("auto", {
+        webGPUAvailable: capability.adapterAvailable === true,
+        ggufModelAvailable: installedModels.length > 0
+      });
+      if (choice.runtime === "gguf") {
+        await loadStoredGGUF(installedModels[0].id);
+        return;
+      }
+      if (!choice.runtime) throw new Error(choice.reason);
+    }
+    const plan = getResourcePlan(state.selectedWebLLMModel);
     const fit = assessModelFit(plan, {
       workerSupported: typeof Worker === "function",
       secureContext: globalThis.isSecureContext === true
     });
     if (!fit.safe) throw new Error(fit.reason);
+    if (fit.requiresConfirmation && !window.confirm(`${fit.reason}\n\nContinue loading?`)) {
+      throw new Error("Model loading was cancelled after the resource warning.");
+    }
     await activateRuntime(runtime);
     const model = await modelCatalog.getVerifiedModel(state.selectedWebLLMModel.id);
     await runtime.loadModel(model.id, { contextWindow: plan.contextWindow });
@@ -486,20 +776,45 @@ async function loadLocalGGUF() {
     elements.modelStatus.textContent = "Choose one GGUF file or a complete numbered shard set first.";
     return;
   }
+  if (state.runtimeMode === "gpu") {
+    elements.modelStatus.textContent = "GPU mode uses WebLLM catalog models. Change runtime preference to AUTO or CPU to load GGUF/WASM.";
+    return;
+  }
   state.loadingModel = true;
   try {
-    const plan = createResourcePlan({ mode: state.performanceMode });
-    const fit = assessModelFit(plan, {
+    const plan = getResourcePlan();
+    const validation = await validateGGUFFiles([...files]);
+    const estimate = confirmModelFit(plan, {
       workerSupported: typeof Worker === "function",
       secureContext: globalThis.isSecureContext === true
-    });
-    if (!fit.safe) throw new Error(fit.reason);
+    }, validation);
+    let persistenceNote = "";
+    let installed;
+    try {
+      installed = await modelStorage.saveFiles([...files], {
+        source: "device-upload",
+        validation
+      });
+    } catch (storageError) {
+      persistenceNote =
+        `It could not be installed persistently: ${storageError.message}. Loading this file for this session only.`;
+    }
     await activateRuntime(ggufRuntime);
     if (ggufRuntime.modelLoaded) await ggufRuntime.unload();
-    await ggufRuntime.loadLocalFiles(files, {
+    const modelFiles = installed ? await modelStorage.getFiles(installed.id) : [...files];
+    await ggufRuntime.loadLocalFiles(modelFiles, {
       contextWindow: plan.contextWindow,
       threads: plan.threads
     });
+    if (installed) {
+      state.activeInstalledModelId = installed.id;
+      await modelStorage.setActive(installed.id);
+      await renderInstalledGGUFModels();
+    }
+    elements.ggufDownloadStatus.textContent =
+      `${validation.architecture} · ${validation.shardCount} shard(s) · ` +
+      `${estimate?.estimatedMinimumBytes === null ? estimate?.note : `minimum estimate ${formatBytes(estimate?.estimatedMinimumBytes)}`}` +
+      `${persistenceNote ? ` · ${persistenceNote}` : ""}`;
   } catch (error) {
     displayOperationError(error);
   } finally {
@@ -522,8 +837,8 @@ async function findHuggingFaceGGUF(event) {
     elements.huggingFaceGgufSelect.replaceChildren();
     repository.files.forEach((file) => {
       const option = document.createElement("option");
-      option.value = file;
-      option.textContent = file;
+      option.value = file.name;
+      option.textContent = `${file.name}${Number.isFinite(file.sizeBytes) ? ` · ${formatBytes(file.sizeBytes)}` : " · size unavailable"}`;
       elements.huggingFaceGgufSelect.append(option);
     });
     elements.huggingFaceFileLabel.hidden = false;
@@ -540,32 +855,32 @@ async function findHuggingFaceGGUF(event) {
 
 async function loadHuggingFaceGGUF() {
   if (!state.hfRepository || !elements.huggingFaceGgufSelect.value) return;
-  state.loadingModel = true;
-  try {
-    const plan = createResourcePlan({ mode: state.performanceMode });
-    const fit = assessModelFit(plan, {
-      workerSupported: typeof Worker === "function",
-      secureContext: globalThis.isSecureContext === true
-    });
-    if (!fit.safe) throw new Error(fit.reason);
-    await activateRuntime(ggufRuntime);
-    if (ggufRuntime.modelLoaded) await ggufRuntime.unload();
-    await ggufRuntime.loadHuggingFaceModel({
-      ...state.hfRepository,
-      file: elements.huggingFaceGgufSelect.value
-    }, {
-      contextWindow: plan.contextWindow,
-      threads: plan.threads
-    });
-  } catch (error) {
-    displayOperationError(error);
-    elements.huggingFaceModelStatus.textContent = error instanceof Error
-      ? error.message
-      : "The Hugging Face GGUF could not be loaded.";
-  } finally {
-    state.loadingModel = false;
-    renderRuntimeStatus(ggufRuntime.status);
+  if (state.runtimeMode === "gpu") {
+    elements.huggingFaceModelStatus.textContent = "GPU mode uses WebLLM catalog models. Change runtime preference to AUTO or CPU to load GGUF/WASM.";
+    return;
   }
+  const file = elements.huggingFaceGgufSelect.value;
+  const fileInfo = state.hfRepository.files.find((entry) => entry.name === file);
+  const encodedRepository = state.hfRepository.repository.split("/").map(encodeURIComponent).join("/");
+  const encodedFile = file.split("/").map(encodeURIComponent).join("/");
+  const url = `https://huggingface.co/${encodedRepository}/resolve/${encodeURIComponent(state.hfRepository.revision)}/${encodedFile}`;
+  await installDownloadedGGUF(url, null, fileInfo?.sizeBytes ?? null);
+  elements.huggingFaceModelStatus.textContent = elements.ggufDownloadStatus.textContent;
+}
+
+async function submitDirectGGUFDownload(event) {
+  event.preventDefault();
+  if (state.runtimeMode === "gpu") {
+    elements.ggufDownloadStatus.textContent = "GPU mode uses WebLLM catalog models. Change runtime preference to AUTO or CPU to install GGUF/WASM.";
+    return;
+  }
+  await installDownloadedGGUF(elements.directGgufUrlInput.value.trim(), elements.ggufChecksumInput.value.trim());
+}
+
+function cancelGGUFDownload() {
+  if (!state.downloadController) return;
+  state.downloadController.abort();
+  elements.cancelGgufDownloadButton.disabled = true;
 }
 
 async function unloadActiveModel() {
@@ -573,6 +888,11 @@ async function unloadActiveModel() {
   if (!activeRuntime) return;
   try {
     await activeRuntime.unload();
+    if (activeRuntime === ggufRuntime) {
+      state.activeInstalledModelId = null;
+      await modelStorage.setActive(null);
+      await renderInstalledGGUFModels();
+    }
     markRuntimeCacheInactive(activeRuntime);
   } catch (error) {
     displayOperationError(error);
@@ -808,7 +1128,7 @@ async function persistManagerState(manager = chatController.manager) {
 
 async function initializeLocalPersistence() {
   try {
-    const [conversations, activeConversationId, savedTheme, savedModelId, memoryEnabled, savedGeneration, savedPerformance, savedLanguageMode, savedFixedLanguage, savedReasoningMode] = await Promise.all([
+    const [conversations, activeConversationId, savedTheme, savedModelId, memoryEnabled, savedGeneration, savedPerformance, savedLanguageMode, savedFixedLanguage, savedReasoningMode, savedRuntimeMode, savedContextWindow, savedCpuThreads] = await Promise.all([
       localDatabase.getConversations(),
       localDatabase.getSetting("activeConversationId"),
       localDatabase.getSetting("theme"),
@@ -818,7 +1138,10 @@ async function initializeLocalPersistence() {
       localDatabase.getSetting("performanceMode"),
       localDatabase.getSetting("languageMode"),
       localDatabase.getSetting("fixedLanguage"),
-      localDatabase.getSetting("reasoningMode")
+      localDatabase.getSetting("reasoningMode"),
+      localDatabase.getSetting("runtimeMode"),
+      localDatabase.getSetting("contextWindow"),
+      localDatabase.getSetting("cpuThreads")
     ]);
     chatController.manager.restore(conversations, activeConversationId);
     if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
@@ -849,6 +1172,12 @@ async function initializeLocalPersistence() {
     if (savedLanguageMode === "fixed" || savedLanguageMode === "auto") state.languageMode = savedLanguageMode;
     if (["vi-VN", "ru-RU", "en-US", "zh-CN"].includes(savedFixedLanguage)) state.fixedLanguage = savedFixedLanguage;
     if (typeof savedReasoningMode === "boolean") state.reasoningMode = savedReasoningMode;
+    state.runtimeMode = normalizeRuntimeMode(savedRuntimeMode);
+    elements.runtimeModeSelect.value = state.runtimeMode;
+    if ([1024, 2048, 4096, 8192].includes(savedContextWindow)) state.contextWindow = savedContextWindow;
+    if (Number.isInteger(savedCpuThreads) && savedCpuThreads >= 1 && savedCpuThreads <= 32) state.cpuThreads = savedCpuThreads;
+    elements.contextWindowSelect.value = String(state.contextWindow);
+    elements.cpuThreadsInput.value = String(state.cpuThreads);
     elements.languageModeSelect.value = state.languageMode;
     elements.fixedLanguageSelect.value = state.fixedLanguage;
     elements.reasoningModeInput.checked = state.reasoningMode;
@@ -1053,6 +1382,9 @@ elements.switchToCpuButton.addEventListener("click", openCpuModelPicker);
 elements.loadLocalGgufButton.addEventListener("click", loadLocalGGUF);
 elements.huggingFaceModelForm.addEventListener("submit", findHuggingFaceGGUF);
 elements.loadHuggingFaceModelButton.addEventListener("click", loadHuggingFaceGGUF);
+elements.directGgufDownloadForm.addEventListener("submit", submitDirectGGUFDownload);
+elements.cancelGgufDownloadButton.addEventListener("click", cancelGGUFDownload);
+elements.refreshInstalledModelsButton.addEventListener("click", renderInstalledGGUFModels);
 elements.refreshModelCacheButton.addEventListener("click", refreshModelCache);
 elements.memoryEnabledInput.addEventListener("change", async () => {
   const enabled = elements.memoryEnabledInput.checked;
@@ -1064,6 +1396,30 @@ elements.memoryEnabledInput.addEventListener("change", async () => {
 elements.performanceModeSelect.addEventListener("change", async () => {
   state.performanceMode = elements.performanceModeSelect.value;
   await localDatabase.putSetting("performanceMode", state.performanceMode);
+});
+elements.runtimeModeSelect.addEventListener("change", async () => {
+  state.runtimeMode = normalizeRuntimeMode(elements.runtimeModeSelect.value);
+  await localDatabase.putSetting("runtimeMode", state.runtimeMode);
+  try {
+    const installedModels = await modelStorage.list();
+    const selection = chooseRuntime(state.runtimeMode, {
+      webGPUAvailable: state.capabilitiesChecked
+        && document.querySelector("#gpuAdapterStatus").textContent === "Available",
+      ggufModelAvailable: installedModels.length > 0
+    });
+    elements.modelStatus.textContent = selection.reason;
+  } catch (error) {
+    elements.modelStatus.textContent = error instanceof Error ? error.message : "Runtime preference was saved; installed model status is unavailable.";
+  }
+});
+elements.contextWindowSelect.addEventListener("change", async () => {
+  state.contextWindow = Number(elements.contextWindowSelect.value);
+  await localDatabase.putSetting("contextWindow", state.contextWindow);
+});
+elements.cpuThreadsInput.addEventListener("change", async () => {
+  state.cpuThreads = Math.min(32, Math.max(1, Math.floor(Number(elements.cpuThreadsInput.value) || 4)));
+  elements.cpuThreadsInput.value = String(state.cpuThreads);
+  await localDatabase.putSetting("cpuThreads", state.cpuThreads);
 });
 elements.languageModeSelect.addEventListener("change", async () => {
   state.languageMode = elements.languageModeSelect.value;
@@ -1139,3 +1495,10 @@ registerServiceWorker();
 updateNetworkStatus(false);
 refreshStorageEstimate();
 loadModelCatalog().finally(() => initializeLocalPersistence());
+modelStorage.setActive(null)
+  .then(renderInstalledGGUFModels)
+  .catch((error) => {
+    elements.installedGgufList.textContent = error instanceof Error
+      ? error.message
+      : "Installed model state could not be opened.";
+  });

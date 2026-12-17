@@ -76,15 +76,16 @@ const oversizedLowTierPlan = createResourcePlan({
   mode: PERFORMANCE_MODES.ECO,
   navigatorObject: { deviceMemory: 3 }
 });
-assert.equal(assessModelFit(oversizedLowTierPlan, { workerSupported: true, secureContext: true }).safe, false);
+assert.equal(assessModelFit(oversizedLowTierPlan, { workerSupported: true, secureContext: true }).safe, true);
+assert.equal(assessModelFit(oversizedLowTierPlan, { workerSupported: true, secureContext: true }).requiresConfirmation, true);
 
 const performancePlan = createResourcePlan({
   mode: PERFORMANCE_MODES.PERFORMANCE,
   navigatorObject: { deviceMemory: 3 }
 });
 assert.equal(
-  assessModelFit(performancePlan, { workerSupported: true, secureContext: true }).safe,
-  false
+  assessModelFit(performancePlan, { workerSupported: true, secureContext: true }).requiresConfirmation,
+  true
 );
 
 console.log("P1/P2 core tests passed.");

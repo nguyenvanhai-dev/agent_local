@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added AUTO/GPU/CPU runtime preference. AUTO prefers WebGPU when the browser provides an adapter, selects an installed GGUF/WASM model when WebGPU is unavailable, and can switch to installed CPU weights after recognized GPU failures without replaying the interrupted prompt.
+- Capped consecutive WebGPU initialization/resource failures and added error categories for device loss, buffer mapping, validation, and resource exhaustion. A successful model load resets the consecutive-failure counter.
+- Added GGUF v2/v3 header and bounded metadata inspection, tokenizer/architecture checks, shard-set validation, and advisory file-plus-KV-cache estimates. Runtime compatibility remains unverified until Wllama successfully loads the model.
+- Added streaming HTTPS GGUF download to OPFS, CORS/Range checks, resume on retry where the server exposes byte ranges, cancellation, progress/speed, HTML rejection, URL/private-host checks, and incremental SHA-256 verification.
+- Added an OPFS model store with IndexedDB metadata, activation, size/source information, per-model deletion, and stream-based local GGUF installation. Local upload can still run for the current session when persistent storage is unavailable.
+- Refactored the top-bar model picker into a mobile Model Center with a one-button WebLLM install action, direct URL and Hugging Face GGUF import, installed-model controls, and Advanced Settings for context and CPU threads.
+- Expanded best-effort device profiling for reported CPU architecture/cores/memory, WebGPU adapter features/limits, WASM SIMD, and cross-origin-isolated threading. Unknown browser values remain unknown; RAM/VRAM fit is advisory and risky loads require confirmation instead of being silently blocked.
+- Updated the shell cache to v19 and added focused runtime, GGUF, resume, checksum, and device-profile regression tests.
+- Hardware limitation: this environment cannot run genuine WebGPU or Wllama inference on Snapdragon, MediaTek, or laptop GPUs. `TEST_REPORT.md` records those device tests as not run rather than inferred from browser mocks.
 - Added centralized system prompt and bounded conversation context assembly.
 - Added configurable temperature, top-p, top-k, penalties, stop sequences, and repetition protection.
 - Added resource plans for ECO, BALANCED, and PERFORMANCE modes.

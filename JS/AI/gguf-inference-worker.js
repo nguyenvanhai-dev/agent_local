@@ -1,3 +1,5 @@
+import { validateGGUFFiles } from "./gguf-validator.js";
+
 const WLLAMA_MODULE_URL = "https://esm.run/@wllama/wllama@4.1.0";
 const WLLAMA_WASM_URL = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm";
 
@@ -62,48 +64,22 @@ async function ensureEngine(requestId) {
   return engine;
 }
 
-function validateLocalGgufFiles(files) {
-  if (!Array.isArray(files) || files.length === 0) {
-    throw new Error("Choose at least one .gguf file.");
-  }
-  const orderedFiles = [...files].sort((left, right) =>
-    left.name.localeCompare(right.name, undefined, { numeric: true })
-  );
-  if (orderedFiles.some((file) => !file.name.toLowerCase().endsWith(".gguf") || file.size === 0)) {
-    throw new Error("Select non-empty .gguf files only.");
-  }
-  const firstFile = orderedFiles[0].name.match(/^(.*)-00001-of-(\d{5})\.gguf$/i);
-  if (firstFile) {
-    const expectedShards = Number(firstFile[2]);
-    if (orderedFiles.length !== expectedShards) {
-      throw new Error(`This split model requires ${expectedShards} GGUF shards; ${orderedFiles.length} were selected.`);
-    }
-    for (let index = 0; index < expectedShards; index += 1) {
-      const expectedName = `${firstFile[1]}-${String(index + 1).padStart(5, "0")}-of-${firstFile[2]}.gguf`;
-      if (orderedFiles[index].name !== expectedName) {
-        throw new Error(`The split GGUF set is incomplete or out of sequence (missing ${expectedName}).`);
-      }
-    }
-  } else if (orderedFiles.length > 1) {
-    throw new Error("Multiple GGUF files are accepted only when they form a complete numbered shard set.");
-  }
-  return orderedFiles;
-}
-
-async function assertGgufMagic(file) {
-  const signature = await file.slice(0, 4).text();
-  if (signature !== "GGUF") throw new Error(`${file.name} does not have a GGUF file header.`);
-}
-
 async function loadLocal(requestId, files, options = {}) {
   if (activeOperation) throw new Error("Wait for the current model operation to finish.");
   activeOperation = { requestId, kind: "load" };
   try {
-    const validatedFiles = validateLocalGgufFiles(files);
-    await Promise.all(validatedFiles.map(assertGgufMagic));
+    const validation = await validateGGUFFiles(files);
+    const validatedFiles = [...files].sort((left, right) =>
+      left.name.localeCompare(right.name, undefined, { numeric: true })
+    );
     const runtime = await ensureEngine(requestId);
     const modelId = `local:${validatedFiles.map((file) => file.name).join(",")}`;
-    sendStatus(requestId, "loading-gguf", "Reading GGUF metadata and initializing local inference…", { modelId });
+    sendStatus(
+      requestId,
+      "loading-gguf",
+      `Validated GGUF v${validation.files[0].version} · ${validation.architecture} · ${validation.shardCount} shard(s); checking runtime compatibility…`,
+      { modelId }
+    );
     await runtime.loadModel(validatedFiles, {
       n_ctx: Number.isInteger(options.contextWindow) ? options.contextWindow : 4096,
       n_threads: Number.isInteger(options.threads) ? options.threads : 4

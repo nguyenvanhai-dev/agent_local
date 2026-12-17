@@ -2,5 +2,5 @@
   "name": "VwuAI",
   "phase": "P04",
   "inferenceEnabled": true,
-  "conversationPersistence": "session-memory-only"
+  "conversationPersistence": "indexeddb"
 }

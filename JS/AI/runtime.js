@@ -1,4 +1,5 @@
 import { ModelCatalog } from "./model-catalog.js";
+import { canAttemptWebGPULoad } from "./runtime-mode.js";
 
 let requestSequence = 0;
 
@@ -27,6 +28,7 @@ export class LocalAIRuntime {
     this.modelId = null;
     this.activeGenerationId = null;
     this.isUnloading = false;
+    this.consecutiveGpuFailures = 0;
     this.status = {
       state: "idle",
       message: "Load the local model to enable inference.",
@@ -60,6 +62,13 @@ export class LocalAIRuntime {
     }
     if (this.activeGenerationId || this.isUnloading) {
       throw new RuntimeError("Stop the current local AI operation before loading a model.", "BUSY", "LOAD_MODEL");
+    }
+    if (!canAttemptWebGPULoad(this.consecutiveGpuFailures)) {
+      throw new RuntimeError(
+        "WebGPU failed repeatedly in this page session. Further retries are stopped; choose CPU/GGUF or reload the page before a deliberate retry.",
+        "GPU_RETRY_LIMIT",
+        "LOAD_MODEL"
+      );
     }
     await this.initialize();
     this.modelLoaded = false;
@@ -249,6 +258,12 @@ export class LocalAIRuntime {
         this.modelLoaded = false;
         this.modelId = null;
       }
+      if ([
+        "GPU_DEVICE_LOST",
+        "GPU_VALIDATION_ERROR",
+        "WEBGPU_UNAVAILABLE",
+        "INSUFFICIENT_GPU_RESOURCES"
+      ].includes(message.code)) this.consecutiveGpuFailures += 1;
       if (["MODEL_DISPOSED", "GPU_DEVICE_LOST", "INSUFFICIENT_GPU_RESOURCES"].includes(message.code)) {
         this.worker?.terminate();
         this.worker = null;
@@ -275,6 +290,7 @@ export class LocalAIRuntime {
   updateRuntimeState(message) {
     if (message.status === "runtime-ready" || message.status === "model-ready") this.runtimeReady = true;
     if (message.status === "model-ready") {
+      this.consecutiveGpuFailures = 0;
       this.modelLoaded = true;
       this.modelId = message.modelId ?? this.modelId;
     } else if (["loading-model", "runtime-ready", "unloaded"].includes(message.status)) {
