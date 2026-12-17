@@ -53,11 +53,11 @@ function describeError(error, operation) {
 function sendError(requestId, operation, error) {
   const { code, detail } = describeError(error, operation);
   const messages = {
-    WEBGPU_UNAVAILABLE: "WebGPU is unavailable or the browser did not provide a compatible GPU adapter.",
+    WEBGPU_UNAVAILABLE: "WebGPU is unavailable in this browser or no compatible adapter was provided. This is a browser capability result, not evidence that the GPU is damaged. Try a supported browser or a compatible GGUF/WASM model.",
     INSUFFICIENT_GPU_RESOURCES: "The GPU could not allocate enough resources for this model. Close other GPU-heavy tabs and try again.",
     NETWORK_ERROR: "WebLLM or model files could not be downloaded. Check your connection and try again.",
     MODEL_DISPOSED: "The browser released the model's WebGPU resources during inference. Load the model again; if it repeats, close other GPU-heavy tabs and try a smaller model.",
-    GPU_DEVICE_LOST: "The WebGPU device or buffer became invalid during inference. The model was unloaded safely; reload it or try a smaller model after closing other GPU-heavy apps.",
+    GPU_DEVICE_LOST: "WebLLM's WebGPU device or buffer became invalid during inference. This browser/runtime error alone does not establish physical GPU damage. Reload and retry with fewer GPU-heavy apps, or try a compatible GGUF/WASM model.",
     RUNTIME_INITIALIZATION_FAILED: `WebLLM could not initialize: ${detail}`,
     MODEL_INITIALIZATION_FAILED: `The model could not be initialized: ${detail}`,
     GENERATION_FAILED: `Local response generation failed: ${detail}`

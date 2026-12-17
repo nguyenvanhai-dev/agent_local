@@ -346,6 +346,9 @@ function renderWebLLMModels(models) {
 
 function renderSelectedModelDetails() {
   const model = state.selectedWebLLMModel;
+  if (!state.activeRuntime?.modelLoaded) {
+    elements.modelButtonLabel.textContent = model?.name ?? "Choose model";
+  }
   if (!model) {
     elements.modelDescription.textContent = "No verified WebLLM models matched that search.";
     elements.loadModelButton.disabled = true;
@@ -777,7 +780,12 @@ async function initializeLocalPersistence() {
     chatController.manager.restore(conversations, activeConversationId);
     if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
     if (typeof savedModelId === "string") {
-      state.selectedWebLLMModel = state.catalogModels.find((model) => model.id === savedModelId) ?? null;
+      const savedModel = state.catalogModels.find((model) => model.id === savedModelId);
+      if (savedModel) {
+        state.selectedWebLLMModel = savedModel;
+        elements.webllmModelSelect.value = savedModel.id;
+        renderSelectedModelDetails();
+      }
     }
     const enabled = memoryEnabled !== false;
     memoryManager.setEnabled(enabled);
@@ -1053,9 +1061,11 @@ elements.modelSearchInput.addEventListener("input", () => loadModelCatalog(eleme
 elements.webllmModelSelect.addEventListener("change", () => {
   state.selectedWebLLMModel = state.catalogModels.find((model) => model.id === elements.webllmModelSelect.value) ?? null;
   renderSelectedModelDetails();
-});
-document.querySelector("#modelButton").addEventListener("click", () => {
-  if (!document.querySelector("#modelNotice").hidden) refreshModelCache();
+  localDatabase.putSetting("selectedModel", state.selectedWebLLMModel?.id ?? null).catch((error) => {
+    showNotification(error instanceof Error
+      ? `The selected model preference could not be saved: ${error.message}`
+      : "The selected model preference could not be saved.");
+  });
 });
 elements.checkCapabilitiesButton.addEventListener("click", checkDeviceCapabilities);
 initializeRouter(handleRoute);

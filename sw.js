@@ -1,4 +1,4 @@
-const CACHE_NAME = "vwuai-shell-v6";
+const CACHE_NAME = "vwuai-shell-v12";
 const EXTERNAL_RUNTIME_CACHE = "vwuai-runtime-v1";
 const APP_FILES = [
   "./",
@@ -57,7 +57,9 @@ const APP_FILES = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(APP_FILES.map((path) => new URL(path, self.registration.scope).href))
+      cache.addAll(APP_FILES.map((path) =>
+        new Request(new URL(path, self.registration.scope), { cache: "reload" })
+      ))
     )
   );
   self.skipWaiting();
@@ -91,22 +93,24 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          const cacheName = isShellAsset ? CACHE_NAME : EXTERNAL_RUNTIME_CACHE;
-          caches.open(cacheName).then((cache) => cache.put(event.request, copy));
-        }
+    (async () => {
+      const cacheName = isShellAsset ? CACHE_NAME : EXTERNAL_RUNTIME_CACHE;
+      const cache = await caches.open(cacheName);
+      const cached = await cache.match(event.request);
+      if (cached) return cached;
+
+      try {
+        const request = new Request(event.request, { cache: "no-cache" });
+        const response = await fetch(request);
+        if (response.ok) await cache.put(event.request, response.clone());
         return response;
-      })
-      .catch(async () => {
-        const cached = await caches.match(event.request);
-        if (cached) return cached;
+      } catch {
         if (event.request.mode === "navigate") {
-          return caches.match(new URL("./index.html", self.registration.scope).href);
+          const fallback = await cache.match(new URL("./index.html", self.registration.scope).href);
+          if (fallback) return fallback;
         }
         return Response.error();
-      })
+      }
+    })()
   );
 });

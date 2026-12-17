@@ -210,15 +210,17 @@ export class ChatController {
       this.activeGenerationConversationId = conversation.id;
       stream = this.startAssistantStream(conversation.id);
       let generatedText = "";
+      let repetitionDetected = false;
       const result = await this.runtime.generate(messages, {
         ...this.generationConfig,
         stop: getModelStopSequences(this.runtime.modelId),
         onToken: (token) => {
-          if (stream.message.status !== "streaming") return;
+          if (stream.message.status !== "streaming" || repetitionDetected) return;
           const previousLength = generatedText.length;
           generatedText += token;
           const repetitionStart = findRepetitionStart(generatedText);
           if (repetitionStart >= 0) {
+            repetitionDetected = true;
             const safeChunkLength = Math.max(0, repetitionStart - previousLength);
             if (safeChunkLength) stream.appendChunk(token.slice(0, safeChunkLength));
             this.runtime.abortGeneration();
@@ -227,7 +229,9 @@ export class ChatController {
           stream.appendChunk(token);
         }
       });
-      if (result.status === "generation-cancelled") stream.cancel();
+      if (result.status === "generation-cancelled") {
+        stream.cancel(repetitionDetected ? "Stopped after detecting repetitive output." : "Generation stopped.");
+      }
       else {
         if (sources.length) {
           stream.appendChunk(`\n\nSources:\n${sources.map((source, index) => `- [${index + 1}] [${source.title}](${source.url})`).join("\n")}`);

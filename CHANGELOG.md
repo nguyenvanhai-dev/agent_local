@@ -18,3 +18,8 @@
 - Added automatic/fixed reply-language settings, dictionaries, and careful-answer guidance.
 - Added worker reset for recognized WebGPU device-loss errors, SmolLM EOS handling, and repeated-output protection.
 - Added a synchronous generation gate to reject overlapping chat sends.
+- Fixed saved WebLLM model selection and the top-bar model label; model choices now persist immediately.
+- Repetition-triggered cancellation now explains why output was stopped.
+- Updated the service worker to install fresh versioned shell assets and prefer its release cache, avoiding stale browser HTTP-cache modules.
+- Opening the model picker no longer starts unnecessary remote model-cache checks; cache inspection remains available from its explicit control.
+- WebGPU errors now clarify that a browser/runtime failure alone does not diagnose physical GPU damage and point to the manual GGUF/WASM alternative.

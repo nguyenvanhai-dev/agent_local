@@ -336,7 +336,7 @@ export function updateMessageElement(element, message) {
     const status = document.createElement("p");
     status.className = "message-state message-cancelled";
     status.setAttribute("role", "status");
-    status.textContent = "Generation stopped.";
+    status.textContent = message.errorMessage || "Generation stopped.";
     element.append(status);
   } else if (message.status === "error") {
     const error = document.createElement("p");

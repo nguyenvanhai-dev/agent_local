@@ -33,9 +33,10 @@ export class StreamingMessage {
     return this.message;
   }
 
-  cancel() {
+  cancel(message = "Generation stopped.") {
     if (this.message.status !== "streaming") throw new Error("Cannot cancel a message that is no longer streaming.");
     this.message.status = "cancelled";
+    this.message.errorMessage = message;
     this.update();
     return this.message;
   }
