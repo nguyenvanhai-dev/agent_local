@@ -1,5 +1,6 @@
 export const SYSTEM_PROMPT =
-  "You are VWU AI, a private local assistant. Answer accurately, concisely, and in the user's language. " +
+  "You are VWU AI, a private local assistant. Answer the user's main question first and stay focused on it. " +
+  "Be accurate and concise, use the user's language, and state uncertainty instead of guessing. " +
   "Preserve code and technical terms. Do not claim access to tools or files you do not have.";
 
 export const DEFAULT_GENERATION_CONFIG = Object.freeze({
@@ -37,23 +38,34 @@ export function buildContextMessages(messages, config = DEFAULT_GENERATION_CONFI
     message
     && (message.role === "user" || message.role === "assistant")
     && typeof message.content === "string"
+    && (message.status === undefined || message.status === "complete")
   );
-  const recent = complete.slice(-settings.contextMessageLimit);
   const pairs = [];
+  let pendingUser = null;
 
-  for (let index = 0; index < recent.length; index += 1) {
-    const message = recent[index];
-    if (message.role === "user") {
-      pairs.push({ role: "user", content: message.content });
-      const next = recent[index + 1];
-      if (next?.role === "assistant") {
-        pairs.push({ role: "assistant", content: next.content });
-        index += 1;
-      }
+  for (let index = 0; index < complete.length; index += 1) {
+    const message = complete[index];
+    if (message.role !== "user") continue;
+    const next = complete[index + 1];
+    if (next?.role === "assistant") {
+      pairs.push([
+        { role: "user", content: message.content },
+        { role: "assistant", content: next.content }
+      ]);
+      index += 1;
+    } else if (index === complete.length - 1) {
+      pendingUser = { role: "user", content: message.content };
     }
   }
 
-  return [{ role: "system", content: SYSTEM_PROMPT }, ...pairs];
+  const availableMessages = settings.contextMessageLimit - Number(Boolean(pendingUser));
+  const maxPairs = Math.floor(availableMessages / 2);
+  const recentPairs = maxPairs > 0 ? pairs.slice(-maxPairs) : [];
+  return [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...recentPairs.flat(),
+    ...(pendingUser ? [pendingUser] : [])
+  ];
 }
 
 export function getModelStopSequences(modelId = "") {

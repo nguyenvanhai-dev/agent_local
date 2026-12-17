@@ -113,3 +113,33 @@ For exact validation results, see `TEST_REPORT.md`.
 - [WebLLM v0.2.89 Qwen3 example](https://github.com/mlc-ai/web-llm/blob/v0.2.89/examples/qwen3/src/qwen3_example.ts)
 - [WebLLM v0.2.89 Qwen3 request example](https://github.com/mlc-ai/web-llm/blob/v0.2.89/examples/simple-chat-ts/src/simple_chat.ts)
 - [WebLLM v0.2.89 model configuration](https://github.com/mlc-ai/web-llm/blob/v0.2.89/src/config.ts)
+
+## Cross-device repeated-output investigation (2026-12-17)
+
+### Evidence from the user screenshot and source trace
+
+- The assistant bubble contains repeated `!` characters and the UI message **“Stopped after detecting repetitive output.”** This is the chat controller's repetition guard response: the model stream emitted the characters first; after the repeated-punctuation threshold was reached, the client called `abortGeneration()`. The guard is a detector/stopper, not the generator and not a GPU error.
+- The screenshot's DevTools `Unchecked runtime.lastError: The message port closed before a response was received` and `Could not establish connection. Receiving end does not exist` messages do not match any repository source string or `chrome.runtime` call. They are consistent with an extension messaging port closing; they are not evidence of WebGPU failure. The app should be diagnosed from its own structured `local-ai-*` logs/runtime status instead.
+- The same output across PC and different mobile GPU families points away from a single Adreno/ARM driver as a sufficient explanation. The screenshot identifies the selected model as Qwen3 0.6B, but provides no WebGPU `device.lost`, buffer allocation, worker crash, or shader error. Therefore the source of the *first malformed model output* cannot be identified as a hardware failure from this image.
+- The page DOM includes the text `A new VwuAI release is ready. Reload to update.` The app emits this notice when a new service-worker release installs. Its presence is evidence that the tab encountered a newer release; because the page JavaScript is not replaced in-place, reload the page to ensure it is using the newest code. The notice itself does not identify why the model emitted punctuation.
+- Source tracing found a confirmed secondary prompt-history defect that explains why retries in the shown conversation could continue failing: the caller removes non-complete assistant messages, but the old context builder still retained every user message. After cancelled generations this produced consecutive unanswered user turns in later Qwen prompts. The code now discards those orphaned historical user turns and includes only complete adjacent user/assistant pairs plus the current user turn. Existing saved conversation records are untouched.
+
+### Updated files and verification
+
+- `JS/AI/generation-config.js`: preserve valid turn pairs and the latest pending user message; discard unanswered prior turns.
+- `JS/Chat/chat-controller.js`: emit output-guard/validation diagnostics with model ID, language, reason, and character count only; no prompt or generated text is logged.
+- `tests/p1-p2-core.test.mjs`: regression cases for conversations with repeated cancelled turns and mixed complete/unanswered turns.
+- `CHANGELOG.md`, `TEST_REPORT.md`, and `sw.js` updated; shell cache is v24.
+- Re-ran all five regression suites, JavaScript syntax checks, JSON parsing, and `git diff --check` after this fix; they passed. The service-worker shell asset list was also checked for missing files. The browser smoke noted in `TEST_REPORT.md` was run earlier on shell v22 and was not repeated for this follow-up. None of these checks reproduces the model's original bad output.
+
+### Root-cause boundary
+
+The confirmed defect amplifies subsequent failures but does not explain the first string of exclamation marks. The browser-extension console errors are unrelated to WebGPU based on available evidence. Determining the initial bad generation still requires the app's own `local-ai-output-guard` event and runtime worker logs for one reproduction, especially model ID, operation/error code, WebGPU probe status, and whether the app was reloaded after the release notice. No actual model inference was available in this environment, so no root cause is claimed for the first malformed output.
+
+## Follow-up: answer focus and invalid-output handling
+
+- Context filtering now also excludes `cancelled`, `error`, and `streaming` messages inside `buildContextMessages`, so correctness no longer depends on callers pre-filtering status. The current unanswered user turn is preserved; only adjacent completed user/assistant pairs are included as history.
+- System and turn-level language instructions now explicitly answer the main question first, stay on topic, and state uncertainty rather than guessing.
+- A response that is empty, repeatedly malformed, or fails the existing language/script validator receives at most one retry with lower temperature/top-p/top-k and a stronger direct-answer instruction. If the retry still fails, the partial/invalid text is removed and a localized error is shown; the failed turn remains excluded from future context. A user-requested stop is not retried.
+- Added mock-runtime regressions for wrong-language retry, repetition retry, bounded retry failure, manual stop, and topic/language instruction composition. These verify control flow only; they do not measure factual accuracy or real model output quality.
+- This app can constrain prompt and reject limited detectable output failures, but cannot algorithmically guarantee that a local model's factual answer is correct or on-topic. Real inference with the target model/device and review of its answer are still required.

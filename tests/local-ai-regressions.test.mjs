@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { classifyGpuFailure } from "../JS/AI/gpu-error-classifier.js";
-import { getModelRequestOverrides, getModelStopSequences } from "../JS/AI/generation-config.js";
+import {
+  DEFAULT_GENERATION_CONFIG,
+  getModelRequestOverrides,
+  getModelStopSequences
+} from "../JS/AI/generation-config.js";
 import { inspectWebGPUCompatibility, probeWebGPUAdapter } from "../JS/AI/webgpu-compatibility.js";
 import { GenerationGate } from "../JS/Chat/generation-gate.js";
 import { ConversationManager } from "../JS/Chat/conversation-manager.js";
@@ -119,6 +123,7 @@ language.setMode("fixed", "zh-CN");
 assert.equal(language.process("Hello").language, "zh-CN");
 assert.match(getLanguageInstruction("vi-VN"), /only in Tiếng Việt/);
 assert.match(getLanguageInstruction("vi-VN"), /do not switch languages/);
+assert.match(getLanguageInstruction("vi-VN"), /main question first/);
 
 const reasoningParser = new ReasoningStreamParser();
 assert.deepEqual(reasoningParser.push("<thi"), { answer: "", reasoning: "" });
@@ -172,6 +177,111 @@ assert.equal(
   new LanguageEngine().validateOutput("`你好这是一个代码示例` English prose only.", "en-US").valid,
   true
 );
+
+function createResponseHarness(outputs) {
+  const calls = [];
+  let aborts = 0;
+  const controller = Object.create(ChatController.prototype);
+  controller.generationConfig = { ...DEFAULT_GENERATION_CONFIG };
+  controller.languageEngine = new LanguageEngine();
+  controller.runtime = {
+    modelId: "Qwen3-0.6B-q4f16_1-MLC",
+    abortGeneration() { aborts += 1; },
+    async generate(messages, options) {
+      calls.push({ messages, options });
+      const output = outputs.shift();
+      if (output.text) options.onToken(output.text);
+      return { status: output.status ?? "model-ready" };
+    }
+  };
+  const stream = {
+    message: { status: "streaming", content: "", reasoning: "" },
+    appendChunk(text) { this.message.content += text; },
+    appendReasoning(text) { this.message.reasoning += text; },
+    reset() { this.message.content = ""; this.message.reasoning = ""; },
+    cancel(message) { this.message.status = "cancelled"; this.message.errorMessage = message; },
+    fail(error) { this.message.status = "error"; this.message.errorMessage = error.message; },
+    finish() { this.message.status = "complete"; }
+  };
+  return {
+    controller,
+    stream,
+    calls,
+    get aborts() { return aborts; }
+  };
+}
+
+const originalDocument = globalThis.document;
+if (!originalDocument) globalThis.document = { querySelector: () => null };
+const { ChatController } = await import("../JS/Chat/chat-controller.js");
+if (!originalDocument) delete globalThis.document;
+
+const invalidOutputHarness = createResponseHarness([
+  { text: "Привіт це довга відповідь російською мовою" },
+  { text: "Hà Nội là thủ đô của Việt Nam." }
+]);
+await invalidOutputHarness.controller.generateAssistantResponse(
+  [{ role: "system", content: "Be helpful." }, { role: "user", content: "Thủ đô Việt Nam là gì?" }],
+  { language: "vi-VN" },
+  invalidOutputHarness.stream
+);
+assert.equal(invalidOutputHarness.calls.length, 2);
+assert.equal(invalidOutputHarness.stream.message.status, "complete");
+assert.equal(invalidOutputHarness.stream.message.content, "Hà Nội là thủ đô của Việt Nam.");
+assert.match(invalidOutputHarness.calls[1].messages[0].content, /answer only in Tiếng Việt/);
+assert.equal(invalidOutputHarness.calls[1].options.temperature, 0.2);
+
+const emptyOutputHarness = createResponseHarness([
+  {},
+  { text: "Hà Nội là thủ đô của Việt Nam." }
+]);
+await emptyOutputHarness.controller.generateAssistantResponse(
+  [{ role: "system", content: "Be helpful." }, { role: "user", content: "Thủ đô Việt Nam là gì?" }],
+  { language: "vi-VN" },
+  emptyOutputHarness.stream
+);
+assert.equal(emptyOutputHarness.calls.length, 2);
+assert.equal(emptyOutputHarness.stream.message.status, "complete");
+assert.equal(emptyOutputHarness.stream.message.content, "Hà Nội là thủ đô của Việt Nam.");
+
+const repeatedOutputHarness = createResponseHarness([
+  { text: "!".repeat(32), status: "generation-cancelled" },
+  { text: "Hà Nội là thủ đô của Việt Nam." }
+]);
+await repeatedOutputHarness.controller.generateAssistantResponse(
+  [{ role: "system", content: "Be helpful." }, { role: "user", content: "Thủ đô Việt Nam là gì?" }],
+  { language: "vi-VN" },
+  repeatedOutputHarness.stream
+);
+assert.equal(repeatedOutputHarness.calls.length, 2);
+assert.equal(repeatedOutputHarness.aborts, 1);
+assert.equal(repeatedOutputHarness.stream.message.status, "complete");
+assert.equal(repeatedOutputHarness.stream.message.content, "Hà Nội là thủ đô của Việt Nam.");
+
+const failedRetryHarness = createResponseHarness([
+  { text: "!".repeat(32), status: "generation-cancelled" },
+  { text: "!".repeat(32), status: "generation-cancelled" }
+]);
+await failedRetryHarness.controller.generateAssistantResponse(
+  [{ role: "system", content: "Be helpful." }, { role: "user", content: "Trả lời câu hỏi này." }],
+  { language: "vi-VN" },
+  failedRetryHarness.stream
+);
+assert.equal(failedRetryHarness.calls.length, 2);
+assert.equal(failedRetryHarness.stream.message.status, "error");
+assert.equal(failedRetryHarness.stream.message.content, "");
+assert.match(failedRetryHarness.stream.message.errorMessage, /sau một lần thử lại/);
+
+const userCancelledHarness = createResponseHarness([
+  { text: "Một phần trả lời", status: "generation-cancelled" }
+]);
+await userCancelledHarness.controller.generateAssistantResponse(
+  [{ role: "system", content: "Be helpful." }, { role: "user", content: "Hỏi đi." }],
+  { language: "vi-VN" },
+  userCancelledHarness.stream
+);
+assert.equal(userCancelledHarness.calls.length, 1);
+assert.equal(userCancelledHarness.stream.message.status, "cancelled");
 
 const originalFetch = globalThis.fetch;
 let requestedUrl;

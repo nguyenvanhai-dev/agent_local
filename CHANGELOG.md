@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Prioritize the latest user question in the system/language instructions. Reject empty, repeated, or wrong-script answers with one bounded low-temperature retry; show a localized error instead of retaining a second invalid response.
+- Centralize filtering of cancelled, errored, and streaming turns in context construction, and advance the service-worker shell cache to v24.
+- Fixed context construction after cancelled/error generations: only successful user/assistant pairs plus the current pending user turn are sent, preventing accumulated unanswered user messages from malformed consecutive-role history. Added privacy-safe diagnostics when repetitive or invalid output is detected.
 - Qwen3 now uses WebLLM's documented `extra_body.enable_thinking: false` mode to prevent private reasoning from consuming the answer token budget. Reasoning parsing now only consumes leading, matched tags and preserves unmatched literal/partial tags.
 - Added a dynamic WebGPU device/buffer preflight, adapter limit/device diagnostics, structured runtime errors, and worker request idle timeouts. Recognized device/buffer failures reset the worker and AUTO may switch to an installed GGUF model without replaying the interrupted prompt.
 - Expanded output checks for malformed Unicode/control characters and foreign scripts, excluding code blocks and URLs. This detects corruption/script mismatch but does not claim semantic fluency validation.

@@ -42,6 +42,36 @@ const pairs = buildContextMessages(orphanBeforeSlice, {
 });
 assert.deepEqual(pairs.map((message) => message.role), ["system", "user", "assistant"]);
 
+const messagesAfterCancelledTurns = buildContextMessages([
+  { role: "user", content: "xin chào", status: "complete" },
+  { role: "assistant", content: "!!!!!!!!", status: "cancelled" },
+  { role: "user", content: "là sao", status: "complete" },
+  { role: "assistant", content: "!!!!!!!!", status: "cancelled" },
+  { role: "user", content: "alo", status: "complete" }
+], {
+  ...DEFAULT_GENERATION_CONFIG,
+  contextMessageLimit: 24
+});
+assert.deepEqual(messagesAfterCancelledTurns, [
+  { role: "system", content: SYSTEM_PROMPT },
+  { role: "user", content: "alo" }
+]);
+
+const mixedTurnHistory = buildContextMessages([
+  { role: "user", content: "good question" },
+  { role: "assistant", content: "good answer" },
+  { role: "user", content: "unanswered after failure" },
+  { role: "user", content: "current question" }
+], {
+  ...DEFAULT_GENERATION_CONFIG,
+  contextMessageLimit: 24
+});
+assert.deepEqual(mixedTurnHistory.slice(1), [
+  { role: "user", content: "good question" },
+  { role: "assistant", content: "good answer" },
+  { role: "user", content: "current question" }
+]);
+
 const normalized = normalizeGenerationConfig({
   contextMessageLimit: 999,
   maxTokens: -1,

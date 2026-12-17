@@ -115,6 +115,14 @@ export class StreamingMessage {
     return this;
   }
 
+  reset() {
+    if (this.message.status !== "streaming") throw new Error("Cannot reset a finished message.");
+    this.message.content = "";
+    this.message.reasoning = "";
+    this.update();
+    return this;
+  }
+
   finish() {
     if (this.message.status !== "streaming") throw new Error("Cannot finish a message that is no longer streaming.");
     this.message.status = "complete";

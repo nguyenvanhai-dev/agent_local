@@ -216,63 +216,7 @@ export class ChatController {
       this.elements.input.focus();
       this.activeGenerationConversationId = conversation.id;
       stream = this.startAssistantStream(conversation.id);
-      const reasoningParser = new ReasoningStreamParser();
-      let generatedText = "";
-      let repetitionDetected = false;
-      const result = await this.runtime.generate(messages, {
-        ...this.generationConfig,
-        stop: getModelStopSequences(this.runtime.modelId),
-        onToken: (token) => {
-          if (stream.message.status !== "streaming" || repetitionDetected) return;
-          const parsed = reasoningParser.push(token);
-          if (parsed.reasoning) stream.appendReasoning(parsed.reasoning);
-          if (!parsed.answer) return;
-          const previousLength = generatedText.length;
-          generatedText += parsed.answer;
-          const repetitionStart = findRepetitionStart(generatedText);
-          if (repetitionStart >= 0) {
-            repetitionDetected = true;
-            const safeChunkLength = Math.max(0, repetitionStart - previousLength);
-            if (safeChunkLength) stream.appendChunk(parsed.answer.slice(0, safeChunkLength));
-            this.runtime.abortGeneration();
-            return;
-          }
-          stream.appendChunk(parsed.answer);
-        }
-      });
-      const parserTail = reasoningParser.finish();
-      if (parserTail.reasoning) stream.appendReasoning(parserTail.reasoning);
-      if (parserTail.answer) {
-        generatedText += parserTail.answer;
-        stream.appendChunk(parserTail.answer);
-      }
-      if (result.status === "generation-cancelled") {
-        stream.cancel(repetitionDetected ? "Stopped after detecting repetitive output." : "Generation stopped.");
-      }
-      else {
-        const hasAnswer = Boolean(generatedText.trim());
-        if (!hasAnswer) {
-          stream.appendChunk(stream.message.reasoning
-            ? language.language === "vi-VN"
-              ? "Mô hình chỉ tạo phần suy luận, chưa tạo câu trả lời. Hãy thử gửi lại câu hỏi hoặc tắt chế độ suy luận cẩn trọng."
-              : "The model produced reasoning but no answer. Try asking again or turn off careful reasoning."
-            : language.language === "vi-VN"
-              ? "Mô hình chưa tạo được câu trả lời. Hãy thử hỏi lại hoặc giảm độ dài ngữ cảnh."
-              : "The model did not produce an answer. Try asking again or reducing the context.");
-        }
-        if (hasAnswer) {
-          const outputValidation = this.languageEngine.validateOutput(generatedText, language.language);
-          if (!outputValidation.valid && /different language script/i.test(outputValidation.reason)) {
-            stream.appendChunk(language.language === "vi-VN"
-              ? "\n\nLưu ý: câu trả lời vừa tạo có dấu hiệu dùng sai bộ ký tự/ngôn ngữ so với yêu cầu. Hãy gửi lại câu hỏi hoặc đổi model; đây không phải là kết quả dịch đáng tin cậy."
-              : "\n\nNotice: the generated text appears to use the wrong language script for this request. Retry or change the model; this is not reliable translated output.");
-          }
-        }
-        if (hasAnswer && sources.length) {
-          stream.appendChunk(`\n\nSources:\n${sources.map((source, index) => `- [${index + 1}] [${source.title}](${source.url})`).join("\n")}`);
-        }
-        stream.finish();
-      }
+      await this.generateAssistantResponse(messages, language, stream, sources);
     } catch (error) {
       if (stream?.message.status === "streaming") stream.fail(error);
       else this.elements.composerCaption.textContent =
@@ -284,6 +228,128 @@ export class ChatController {
       this.updateRuntimeControls();
     }
     return true;
+  }
+
+  async generateAssistantResponse(messages, language, stream, sources = []) {
+    const maxAttempts = 2;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      const reasoningParser = new ReasoningStreamParser();
+      let generatedText = "";
+      let repetitionDetected = false;
+      const retryInstruction = attempt === 0
+        ? ""
+        : `\nOne quality retry: ${getLanguageInstruction(language.language, false)} Stay focused, do not repeat phrases or punctuation, and state uncertainty rather than inventing details.`;
+      const requestMessages = retryInstruction
+        ? messages.map((message, index) => index === 0
+          ? { ...message, content: `${message.content}${retryInstruction}` }
+          : message)
+        : messages;
+      const retrySampling = attempt === 0
+        ? {}
+        : {
+          temperature: Math.min(this.generationConfig.temperature, 0.2),
+          topP: Math.min(this.generationConfig.topP, 0.8),
+          topK: Math.min(this.generationConfig.topK, 20),
+          repeatPenalty: Math.max(this.generationConfig.repeatPenalty, 1.15)
+        };
+      const result = await this.runtime.generate(requestMessages, {
+        ...this.generationConfig,
+        ...retrySampling,
+        stop: getModelStopSequences(this.runtime.modelId),
+        onToken: (token) => {
+          if (stream.message.status !== "streaming" || repetitionDetected) return;
+          const parsed = reasoningParser.push(token);
+          if (parsed.reasoning) stream.appendReasoning(parsed.reasoning);
+          if (!parsed.answer) return;
+          const previousLength = generatedText.length;
+          generatedText += parsed.answer;
+          const repetitionStart = findRepetitionStart(generatedText);
+          if (repetitionStart >= 0) {
+            repetitionDetected = true;
+            console.warn(JSON.stringify({
+              type: "local-ai-output-guard",
+              reason: "repeated-output",
+              modelId: this.runtime.modelId,
+              language: language.language,
+              outputLength: generatedText.length,
+              attempt: attempt + 1
+            }));
+            const safeChunkLength = Math.max(0, repetitionStart - previousLength);
+            if (safeChunkLength) stream.appendChunk(parsed.answer.slice(0, safeChunkLength));
+            this.runtime.abortGeneration();
+            return;
+          }
+          stream.appendChunk(parsed.answer);
+        }
+      });
+
+      if (result.status === "generation-cancelled") {
+        if (repetitionDetected && attempt === 0) {
+          stream.reset();
+          continue;
+        }
+        if (repetitionDetected) {
+          stream.reset();
+          stream.fail(new Error(this.getOutputFailureMessage(language.language, "repeated")));
+        } else {
+          stream.cancel("Generation stopped.");
+        }
+        return;
+      }
+
+      const parserTail = reasoningParser.finish();
+      if (parserTail.reasoning) stream.appendReasoning(parserTail.reasoning);
+      if (parserTail.answer) {
+        generatedText += parserTail.answer;
+        stream.appendChunk(parserTail.answer);
+      }
+
+      const hasAnswer = Boolean(generatedText.trim());
+      const outputValidation = hasAnswer
+        ? this.languageEngine.validateOutput(generatedText, language.language)
+        : { valid: false, reason: "No answer was generated." };
+      if (!outputValidation.valid) {
+        console.warn(JSON.stringify({
+          type: "local-ai-output-validation",
+          reason: outputValidation.reason,
+          modelId: this.runtime.modelId,
+          language: language.language,
+          outputLength: generatedText.length,
+          attempt: attempt + 1
+        }));
+        if (attempt === 0) {
+          stream.reset();
+          continue;
+        }
+        stream.reset();
+        stream.fail(new Error(this.getOutputFailureMessage(language.language, "invalid")));
+        return;
+      }
+
+      if (sources.length) {
+        stream.appendChunk(`\n\nSources:\n${sources.map((source, index) => `- [${index + 1}] [${source.title}](${source.url})`).join("\n")}`);
+      }
+      stream.finish();
+      return;
+    }
+  }
+
+  getOutputFailureMessage(language, reason) {
+    const messages = {
+      "vi-VN": reason === "repeated"
+        ? "Mô hình lặp nội dung sau một lần thử lại. Hãy gửi lại câu hỏi hoặc chọn model khác."
+        : "Mô hình chưa tạo được câu trả lời hợp lệ sau một lần thử lại. Hãy gửi lại câu hỏi hoặc chọn model khác.",
+      "ru-RU": reason === "repeated"
+        ? "Модель повторяла текст после одной повторной попытки. Попробуйте задать вопрос иначе или выбрать другую модель."
+        : "Модель не смогла создать корректный ответ после одной повторной попытки. Попробуйте задать вопрос иначе или выбрать другую модель.",
+      "zh-CN": reason === "repeated"
+        ? "模型重试一次后仍重复输出。请重新提问或更换模型。"
+        : "模型重试一次后仍未生成有效答案。请重新提问或更换模型。",
+      "en-US": reason === "repeated"
+        ? "The model repeated its output after one retry. Rephrase the question or choose another model."
+        : "The model did not produce a valid answer after one retry. Rephrase the question or choose another model."
+    };
+    return messages[language] ?? messages["en-US"];
   }
 
   startAssistantStream(conversationId = this.manager.activeConversationId) {
