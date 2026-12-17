@@ -26,6 +26,7 @@ The service worker caches the application shell for offline loading after the fi
 - The catalog includes Qwen3 0.6B and 1.7B multilingual models for Vietnamese, Russian, English, and Simplified Chinese, plus a smaller SmolLM2 360M English-focused option. Published VRAM estimates are advisory; the Qwen3 0.6B estimate is about 1.4 GB.
 - The first load requires an internet connection for the runtime and/or model files and can use substantial storage and GPU or system memory resources.
 - WebGPU availability and model fit depend on the browser and device. Loading can fail on unsupported GPUs or when resources are insufficient. No model weights are included in this repository.
+- WebLLM on Android Qualcomm Adreno is blocked when the browser exposes matching adapter details because of a reported device-loss compatibility issue. Some browsers hide GPU identity, so detection is best-effort; repeated WebGPU device loss on Android should be treated as a browser/driver/runtime compatibility problem first, not proof of hardware damage. Use a compatible GGUF/WASM model as the manual alternative.
 - WebLLM and browser-managed caches may retain runtime/model artifacts, subject to browser storage policies. Conversation and setting data are stored separately in IndexedDB.
 
 ## Features and limitations
@@ -34,6 +35,7 @@ The service worker caches the application shell for offline loading after the fi
 - Safe Markdown rendering, code copying/highlighting, timestamps, progressive local output, and a stop-generation control.
 - Searchable verified WebLLM model catalog, model switching, progress and cancellation controls, public Hugging Face GGUF discovery, local GGUF import, and cache management.
 - Model-aware stop markers, repeated-output protection, serialized generation requests, and worker reset after recognized GPU device-loss errors.
+- ECO/BALANCED/PERFORMANCE context-window choices are applied when the selected WebLLM model supports context overrides; lower context may reduce memory use but does not work around the known Adreno kernel/driver issue.
 - Automatic or fixed reply language settings for Vietnamese, English (US), Russian, and Simplified Chinese, plus a careful-answer mode. These settings guide the selected model; they do not guarantee language quality or factual accuracy.
 - Optional Wikipedia search, enabled per message. When selected, the current query is sent to Wikipedia; conversation history is not included. Search requires internet access and is unavailable offline.
 - User-triggered checks for WebGPU, workers, IndexedDB, OPFS, and estimated browser storage.
@@ -79,5 +81,7 @@ All application code is static HTML, CSS, and JavaScript. No backend or producti
 ## Browser support and limitations
 
 WebGPU support is browser/device dependent. Chromium-family browsers with WebGPU are the primary target. Firefox and Safari support varies and should be treated as limited until a local adapter is detected. Web Workers, IndexedDB, the Storage API, and HTTPS/localhost are required for complete functionality. GGUF support depends on `@wllama/wllama` compatibility and the specific GGUF architecture.
+
+Qualcomm Adreno Android devices have a reported upstream WebLLM device-loss issue ([mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836)) with errors including `A valid external Instance reference no longer exists` and `VK_ERROR_DEVICE_LOST`. This is a known software/runtime compatibility risk and does not by itself diagnose physical GPU damage. WebLLM failures do not automatically fall back to GGUF.
 
 The browser smoke test verified the chat/settings UI, language and search controls, model catalog rendering, and mobile-width layout without console errors. The test environment did not provide a GPU adapter or successfully access pinned CDN modules, so actual WebLLM/WebAssembly model download and streamed inference could not be verified. No successful model test is claimed. GPU reset handling covers recognized device-loss errors but cannot guarantee recovery on every browser/driver.

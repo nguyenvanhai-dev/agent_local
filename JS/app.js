@@ -421,7 +421,7 @@ async function loadSelectedWebLLMModel() {
     if (!fit.safe) throw new Error(fit.reason);
     await activateRuntime(runtime);
     const model = await modelCatalog.getVerifiedModel(state.selectedWebLLMModel.id);
-    await runtime.loadModel(model.id);
+    await runtime.loadModel(model.id, { contextWindow: plan.contextWindow });
   } catch (error) {
     displayOperationError(error);
     runtime.publishStatus({

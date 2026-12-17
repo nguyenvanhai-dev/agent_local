@@ -1,4 +1,4 @@
-const CACHE_NAME = "vwuai-shell-v12";
+const CACHE_NAME = "vwuai-shell-v14";
 const EXTERNAL_RUNTIME_CACHE = "vwuai-runtime-v1";
 const APP_FILES = [
   "./",
@@ -17,6 +17,7 @@ const APP_FILES = [
   "./JS/AI/device-capability.js",
   "./JS/AI/generation-config.js",
   "./JS/AI/gpu-error-classifier.js",
+  "./JS/AI/webgpu-compatibility.js",
   "./JS/AI/resource-estimator.js",
   "./JS/AI/model-catalog.js",
   "./JS/AI/runtime.js",

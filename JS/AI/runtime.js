@@ -54,7 +54,7 @@ export class LocalAIRuntime {
     }
   }
 
-  async loadModel(modelId, onProgress = () => {}) {
+  async loadModel(modelId, options = {}) {
     if (typeof modelId !== "string" || !modelId) {
       throw new TypeError("A model ID is required.");
     }
@@ -70,7 +70,10 @@ export class LocalAIRuntime {
       modelLoaded: false,
       modelId
     });
-    return this.request("LOAD_MODEL", { modelId }, { onProgress });
+    const contextWindow = Number.isInteger(options.contextWindow)
+      ? Math.min(8192, Math.max(512, options.contextWindow))
+      : undefined;
+    return this.request("LOAD_MODEL", { modelId, contextWindow });
   }
 
   cancelModelLoad() {

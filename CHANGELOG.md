@@ -23,3 +23,6 @@
 - Updated the service worker to install fresh versioned shell assets and prefer its release cache, avoiding stale browser HTTP-cache modules.
 - Opening the model picker no longer starts unnecessary remote model-cache checks; cache inspection remains available from its explicit control.
 - WebGPU errors now clarify that a browser/runtime failure alone does not diagnose physical GPU damage and point to the manual GGUF/WASM alternative.
+- Added best-effort Android Qualcomm Adreno detection to stop known-risk WebLLM loads before downloading/initializing a model.
+- Passed the selected ECO/BALANCED/PERFORMANCE context window to WebLLM so lower-context plans can reduce allocation where the model supports it.
+- Added `GPU_RUNTIME_AUDIT.md` documenting the full runtime trace, matching upstream report, resource-gating gaps, inventory, and verification limits.
