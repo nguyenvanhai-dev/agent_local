@@ -313,9 +313,26 @@ export function createMessageElement(message) {
   const content = document.createElement("div");
   content.className = "message-content";
   content.append(renderMarkdown(message.content));
-  article.append(header, content);
+  article.append(header);
+  if (message.role === "assistant" && message.reasoning) {
+    const reasoning = document.createElement("details");
+    reasoning.className = "message-reasoning";
+    reasoning.open = elementReasoningIsOpen(article);
+    const summary = document.createElement("summary");
+    summary.textContent = "Reasoning (model-generated; may be inaccurate)";
+    const reasoningContent = document.createElement("div");
+    reasoningContent.className = "message-reasoning-content";
+    reasoningContent.append(renderMarkdown(message.reasoning));
+    reasoning.append(summary, reasoningContent);
+    article.append(reasoning);
+  }
+  article.append(content);
   updateMessageElement(article, message);
   return article;
+}
+
+function elementReasoningIsOpen(element) {
+  return element.querySelector(".message-reasoning")?.open ?? false;
 }
 
 export function updateMessageElement(element, message) {
@@ -323,6 +340,20 @@ export function updateMessageElement(element, message) {
   element.setAttribute("aria-busy", String(message.status === "streaming"));
   const content = element.querySelector(".message-content");
   content.replaceChildren(renderMarkdown(message.content));
+  const reasoningWasOpen = elementReasoningIsOpen(element);
+  element.querySelector(".message-reasoning")?.remove();
+  if (message.role === "assistant" && message.reasoning) {
+    const reasoning = document.createElement("details");
+    reasoning.className = "message-reasoning";
+    reasoning.open = reasoningWasOpen;
+    const summary = document.createElement("summary");
+    summary.textContent = "Reasoning (model-generated; may be inaccurate)";
+    const reasoningContent = document.createElement("div");
+    reasoningContent.className = "message-reasoning-content";
+    reasoningContent.append(renderMarkdown(message.reasoning));
+    reasoning.append(summary, reasoningContent);
+    content.before(reasoning);
+  }
 
   element.querySelector(".message-state")?.remove();
   element.querySelector(".message-error")?.remove();

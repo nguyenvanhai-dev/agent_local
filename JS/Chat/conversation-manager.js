@@ -1,5 +1,16 @@
 let conversationSequence = 0;
 
+function separateLegacyReasoning(content) {
+  const reasoning = [];
+  const answer = content
+    .replace(/<(think|analysis|reasoning)>([\s\S]*?)(?:<\/\1>|$)/gi, (_match, _tag, thought) => {
+      if (thought) reasoning.push(thought);
+      return "";
+    })
+    .replace(/<\/(?:think|analysis|reasoning)>/gi, "");
+  return { answer, reasoning: reasoning.join("\n\n") };
+}
+
 function createId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${conversationSequence++}`;
 }
@@ -32,14 +43,22 @@ export class ConversationManager {
             && (message.role === "user" || message.role === "assistant")
             && typeof message.content === "string"
             && ["complete", "streaming", "error", "cancelled"].includes(message.status)
-          ).map((message) => ({
-            id: message.id,
-            role: message.role,
-            content: message.content.slice(0, 4000),
-            timestamp: typeof message.timestamp === "string" ? message.timestamp : new Date().toISOString(),
-            status: message.status === "streaming" ? "cancelled" : message.status,
-            errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : ""
-          }))
+          ).map((message) => {
+            const rawContent = message.content.slice(0, 4000);
+            const separated = message.role === "assistant"
+              ? separateLegacyReasoning(rawContent)
+              : { answer: rawContent, reasoning: "" };
+            const savedReasoning = typeof message.reasoning === "string" ? message.reasoning : "";
+            return {
+              id: message.id,
+              role: message.role,
+              content: separated.answer,
+              reasoning: `${savedReasoning}${savedReasoning && separated.reasoning ? "\n\n" : ""}${separated.reasoning}`.slice(0, 4000),
+              timestamp: typeof message.timestamp === "string" ? message.timestamp : new Date().toISOString(),
+              status: message.status === "streaming" ? "cancelled" : message.status,
+              errorMessage: typeof message.errorMessage === "string" ? message.errorMessage : ""
+            };
+          })
           : []
       }));
     this.activeConversationId = this.conversations.some((conversation) => conversation.id === activeConversationId)

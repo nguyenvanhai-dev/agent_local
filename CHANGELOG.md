@@ -26,3 +26,6 @@
 - Added best-effort Android Qualcomm Adreno detection to stop known-risk WebLLM loads before downloading/initializing a model.
 - Passed the selected ECO/BALANCED/PERFORMANCE context window to WebLLM so lower-context plans can reduce allocation where the model supports it.
 - Added `GPU_RUNTIME_AUDIT.md` documenting the full runtime trace, matching upstream report, resource-gating gaps, inventory, and verification limits.
+- Filtered Wikipedia search queries and results for topic relevance before adding evidence or citations to a response.
+- Added a streaming parser that moves model `<think>`/`<analysis>` output into a separate collapsed reasoning panel, excludes it from later conversation context, and migrates legacy saved responses on restore.
+- Strengthened per-turn reply-language instructions so retrieved sources and prior English answers do not change the requested language.

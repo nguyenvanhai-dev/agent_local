@@ -159,6 +159,37 @@
   line-height: 1.65;
 }
 
+.message-reasoning {
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.message-reasoning summary {
+  padding: 7px 9px;
+  cursor: pointer;
+  font-weight: 620;
+}
+
+.message-reasoning-content {
+  max-height: 260px;
+  overflow: auto;
+  padding: 0 9px 8px;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+}
+
+.message-reasoning-content > :first-child {
+  margin-top: 7px;
+}
+
+.message-reasoning-content > :last-child {
+  margin-bottom: 0;
+}
+
 .message-content > :first-child {
   margin-top: 0;
 }

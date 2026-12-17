@@ -61,19 +61,19 @@ After the first successful visit, the service worker caches the application shel
 **VI:**
 - Giao diện chat responsive, sáng/tối, nhiều cuộc hội thoại; Markdown an toàn, sao chép code, thời gian tin nhắn, hiển thị token dần và dừng sinh.
 - Catalog WebLLM có tìm kiếm, đổi model, theo dõi tiến độ/hủy tải; hỗ trợ tìm GGUF công khai trên Hugging Face, nhập GGUF cục bộ và quản lý cache.
-- Có stop marker theo model, phát hiện output lặp, tuần tự hoá yêu cầu sinh và khởi động lại worker khi nhận diện lỗi GPU device-loss. Chế độ ECO/BALANCED/PERFORMANCE áp dụng context window khi model WebLLM hỗ trợ override; context nhỏ hơn có thể giảm bộ nhớ nhưng không khắc phục lỗi kernel/driver Adreno đã biết.
-- Có chế độ ngôn ngữ tự động hoặc cố định: Tiếng Việt, Anh Mỹ, Nga, Trung giản thể; thêm chế độ trả lời cẩn trọng. Đây là hướng dẫn cho model, không đảm bảo chất lượng ngôn ngữ hay độ chính xác.
-- Tìm kiếm Wikipedia là tuỳ chọn theo từng tin nhắn. Khi bật, chỉ truy vấn hiện tại được gửi tới Wikipedia, không gửi lịch sử hội thoại. Cần Internet và không hoạt động offline.
+- Có stop marker theo model, phát hiện output lặp, tuần tự hoá yêu cầu sinh và khởi động lại worker khi nhận diện lỗi GPU device-loss. `<think>`/`<analysis>` do model sinh được tách vào hộp suy luận thu gọn và không đưa vào ngữ cảnh của lượt sau. Chế độ ECO/BALANCED/PERFORMANCE áp dụng context window khi model WebLLM hỗ trợ override; context nhỏ hơn có thể giảm bộ nhớ nhưng không khắc phục lỗi kernel/driver Adreno đã biết.
+- Có chế độ ngôn ngữ tự động hoặc cố định: Tiếng Việt, Anh Mỹ, Nga, Trung giản thể; thêm chế độ trả lời cẩn trọng. Chỉ dẫn theo từng lượt nhắc model giữ ngôn ngữ yêu cầu dù lịch sử/nguồn dùng ngôn ngữ khác. Đây là hướng dẫn cho model, không đảm bảo chất lượng ngôn ngữ hay độ chính xác.
+- Tìm kiếm Wikipedia là tuỳ chọn theo từng tin nhắn. Khi bật, chỉ truy vấn hiện tại được gửi tới Wikipedia, không gửi lịch sử hội thoại. Truy vấn được rút gọn theo chủ đề và kết quả không liên quan bị lọc trước khi đưa vào prompt/dẫn nguồn; Internet cần thiết và tìm kiếm không hoạt động offline.
 - Có kiểm tra thủ công WebGPU, Web Workers, IndexedDB, OPFS và ước tính dung lượng trình duyệt.
 - Renderer hỗ trợ một số Markdown phổ biến và code fence. HTML thô hiển thị dưới dạng văn bản; chưa hỗ trợ bảng và danh sách lồng nhau.
 - Hội thoại và cài đặt được lưu trong IndexedDB; model artifacts do runtime/trình duyệt quản lý riêng.
 
 **EN:**
-- Responsive light/dark chat UI with multiple conversations; safe Markdown, code copying, timestamps, progressive token output, and a stop control.
+- Responsive light/dark chat UI with multiple conversations; safe Markdown, code copying, timestamps, progressive token output, a collapsed model-reasoning panel, and a stop control.
 - Searchable WebLLM catalog, model switching, progress/cancellation controls, public Hugging Face GGUF discovery, local GGUF import, and cache management.
-- Includes model-aware stop markers, repeated-output detection, serialized generation requests, and worker reset for recognized GPU device-loss errors. ECO/BALANCED/PERFORMANCE context windows are applied when supported by the selected WebLLM model; a smaller context may reduce memory use but does not fix the known Adreno kernel/driver issue.
-- Automatic or fixed reply language settings for Vietnamese, American English, Russian, and Simplified Chinese, plus a careful-answer mode. These settings guide the model but do not guarantee language quality or factual accuracy.
-- Optional Wikipedia search can be enabled per message. When selected, only the current query is sent to Wikipedia; conversation history is not included. Internet access is required; search is unavailable offline.
+- Includes model-aware stop markers, repeated-output detection, serialized generation requests, and worker reset for recognized GPU device-loss errors. Model-generated `<think>`/`<analysis>` text is separated into a collapsed reasoning panel and excluded from subsequent conversation context. ECO/BALANCED/PERFORMANCE context windows are applied when supported by the selected WebLLM model; a smaller context may reduce memory use but does not fix the known Adreno kernel/driver issue.
+- Automatic or fixed reply language settings for Vietnamese, American English, Russian, and Simplified Chinese, plus a careful-answer mode. Per-turn instructions keep the response in the requested language even when sources or earlier answers use another language. These settings guide the model but do not guarantee language quality or factual accuracy.
+- Optional Wikipedia search can be enabled per message. When selected, only the current query is sent to Wikipedia; conversation history is not included. Query cleanup and relevance filtering reduce unrelated results, but Wikipedia matches are not independently fact-checked. Internet access is required; search is unavailable offline.
 - Manual checks for WebGPU, Web Workers, IndexedDB, OPFS, and estimated browser storage.
 - The renderer supports common Markdown and fenced code. Raw HTML is shown as text; tables and nested lists are not implemented.
 - Conversations and settings persist in IndexedDB; model artifacts are managed separately by the runtime/browser.
