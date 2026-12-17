@@ -42,7 +42,7 @@ After the first successful visit, the service worker caches the application shel
 - WebLLM và GGUF là hai runtime riêng; khi chuyển runtime, chỉ một model được giữ hoạt động. Model manager có thể kiểm tra và xoá cache nếu runtime hỗ trợ.
 - Catalog có Qwen3 0.6B và 1.7B hướng tới đa ngôn ngữ (Việt, Nga, Anh, Trung giản thể), cùng SmolLM2 360M nhỏ hơn, chủ yếu hỗ trợ tiếng Anh. Ước tính VRAM là tham khảo; Qwen3 0.6B có mức công bố khoảng 1.4 GB.
 - Lần tải đầu cần mạng để lấy runtime/model và có thể cần nhiều dung lượng lưu trữ, RAM hệ thống hoặc bộ nhớ GPU. Repository không kèm model weights.
-- WebGPU và khả năng tải model phụ thuộc trình duyệt/thiết bị. Ở Android Qualcomm Adreno, WebLLM bị chặn khi browser cung cấp thông tin adapter khớp với GPU này do đã có báo cáo lỗi device-loss. Một số browser ẩn thông tin GPU nên nhận diện chỉ ở mức best-effort. Khi lỗi device-loss lặp lại trên Android, trước hết hãy xem đây là vấn đề tương thích browser/driver/runtime, không phải bằng chứng GPU hỏng. Có thể thử GGUF/WASM tương thích theo cách thủ công.
+- WebGPU và khả năng tải model phụ thuộc trình duyệt/thiết bị. Android Qualcomm Adreno không bị chặn; ứng dụng hiển thị cảnh báo tương thích và vẫn thử WebLLM. Nếu xảy ra device-loss, dùng nút fallback để chọn GGUF/WASM chạy trên CPU. Model WebLLM và GGUF dùng định dạng/weights khác nhau, nên không thể giữ nguyên model khi chuyển runtime nếu không có tệp GGUF tương thích. Một số browser ẩn thông tin GPU nên cảnh báo chỉ ở mức best-effort.
 - Browser có thể giữ runtime/model artifacts trong cache theo chính sách lưu trữ của mình. Dữ liệu hội thoại và cài đặt được lưu riêng trong IndexedDB.
 
 **EN:**
@@ -53,7 +53,7 @@ After the first successful visit, the service worker caches the application shel
 - WebLLM and GGUF are separate runtimes; only one model remains active when switching between them. The model manager can inspect and remove cached artifacts where supported by the runtime.
 - The catalog includes Qwen3 0.6B and 1.7B models intended for Vietnamese, Russian, English, and Simplified Chinese, plus a smaller SmolLM2 360M option focused primarily on English. VRAM estimates are advisory; Qwen3 0.6B has a published estimate of about 1.4 GB.
 - The first load requires network access for runtime/model files and may use substantial storage, system memory, or GPU memory. Model weights are not included in this repository.
-- WebGPU and model fit depend on the browser and device. WebLLM is blocked on Android Qualcomm Adreno when the browser exposes matching adapter details because of a reported device-loss issue. Some browsers hide GPU identity, so detection is best-effort. Repeated Android device loss should first be treated as a browser/driver/runtime compatibility issue, not proof of hardware damage. A compatible GGUF/WASM model can be tried manually.
+- WebGPU and model fit depend on the browser and device. Android Qualcomm Adreno devices are not blocked: the app shows a compatibility warning and still attempts WebLLM. If device loss occurs, use the CPU fallback control to choose a GGUF/WASM model. WebLLM and GGUF use different model formats/weights, so switching cannot preserve the same model unless a compatible GGUF file is available. Some browsers hide GPU identity, making the warning best-effort.
 - Browsers may retain runtime/model artifacts according to their storage policies. Conversation and setting data are stored separately in IndexedDB.
 
 ## Tính năng và giới hạn / Features and limitations
@@ -65,6 +65,7 @@ After the first successful visit, the service worker caches the application shel
 - Có chế độ ngôn ngữ tự động hoặc cố định: Tiếng Việt, Anh Mỹ, Nga, Trung giản thể; thêm chế độ trả lời cẩn trọng. Chỉ dẫn theo từng lượt nhắc model giữ ngôn ngữ yêu cầu dù lịch sử/nguồn dùng ngôn ngữ khác. Đây là hướng dẫn cho model, không đảm bảo chất lượng ngôn ngữ hay độ chính xác.
 - Tìm kiếm Wikipedia là tuỳ chọn theo từng tin nhắn. Khi bật, chỉ truy vấn hiện tại được gửi tới Wikipedia, không gửi lịch sử hội thoại. Truy vấn được rút gọn theo chủ đề và kết quả không liên quan bị lọc trước khi đưa vào prompt/dẫn nguồn; Internet cần thiết và tìm kiếm không hoạt động offline.
 - Có kiểm tra thủ công WebGPU, Web Workers, IndexedDB, OPFS và ước tính dung lượng trình duyệt.
+- Settings hiển thị runtime/backend và vai trò CPU/GPU; phần trăm thật không được browser API cung cấp nên bảng hiển thị `—%`, không phải số đo hoặc ước lượng.
 - Renderer hỗ trợ một số Markdown phổ biến và code fence. HTML thô hiển thị dưới dạng văn bản; chưa hỗ trợ bảng và danh sách lồng nhau.
 - Hội thoại và cài đặt được lưu trong IndexedDB; model artifacts do runtime/trình duyệt quản lý riêng.
 
@@ -75,6 +76,7 @@ After the first successful visit, the service worker caches the application shel
 - Automatic or fixed reply language settings for Vietnamese, American English, Russian, and Simplified Chinese, plus a careful-answer mode. Per-turn instructions keep the response in the requested language even when sources or earlier answers use another language. These settings guide the model but do not guarantee language quality or factual accuracy.
 - Optional Wikipedia search can be enabled per message. When selected, only the current query is sent to Wikipedia; conversation history is not included. Query cleanup and relevance filtering reduce unrelated results, but Wikipedia matches are not independently fact-checked. Internet access is required; search is unavailable offline.
 - Manual checks for WebGPU, Web Workers, IndexedDB, OPFS, and estimated browser storage.
+- Settings show the active runtime/backend and CPU/GPU roles. Browser APIs do not expose actual per-tab utilization percentages, so the table reports `—%` instead of fabricated measurements.
 - The renderer supports common Markdown and fenced code. Raw HTML is shown as text; tables and nested lists are not implemented.
 - Conversations and settings persist in IndexedDB; model artifacts are managed separately by the runtime/browser.
 
@@ -120,13 +122,13 @@ After the first successful visit, the service worker caches the application shel
 
 **VI:** WebGPU phụ thuộc trình duyệt và thiết bị; Chromium có WebGPU là mục tiêu chính. Hỗ trợ Firefox/Safari thay đổi theo phiên bản. Cần Web Workers, IndexedDB, Storage API và HTTPS/localhost cho đầy đủ chức năng. GGUF còn phụ thuộc khả năng tương thích của `@wllama/wllama` với kiến trúc model cụ thể.
 
-Qualcomm Adreno trên Android có báo cáo upstream WebLLM device-loss [mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836), với lỗi gồm `A valid external Instance reference no longer exists` và `VK_ERROR_DEVICE_LOST`. Issue được thử nghiệm trên WebLLM `0.2.84` và vẫn mở; đây là bằng chứng tương thích liên quan, không xác nhận mọi model/browser/thiết bị bị ảnh hưởng. Lỗi này tự nó không chẩn đoán GPU vật lý bị hỏng. WebLLM không tự động chuyển sang GGUF.
+Qualcomm Adreno trên Android có báo cáo upstream WebLLM device-loss [mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836), với lỗi gồm `A valid external Instance reference no longer exists` và `VK_ERROR_DEVICE_LOST`. Issue được thử nghiệm trên WebLLM `0.2.84` và vẫn mở; đây là bằng chứng tương thích liên quan, không xác nhận mọi model/browser/thiết bị bị ảnh hưởng. App hiện chỉ cảnh báo, không chặn. Nếu inference lỗi, chuyển sang CPU cần tải/chọn model GGUF riêng; phần trăm tải CPU/GPU không khả dụng qua Web APIs.
 
 Kiểm thử browser xác nhận giao diện, cài đặt, model catalog, layout mobile và luồng chat bằng runtime giả lập. Môi trường kiểm thử không có GPU adapter và không truy cập được CDN/model weights nên chưa xác minh tải model thật hay inference streaming bằng WebLLM/GGUF. Không tuyên bố model thật đã chạy thành công. Xử lý reset GPU chỉ áp dụng cho các lỗi đã nhận diện và không đảm bảo khôi phục được mọi browser/driver.
 
 **EN:** WebGPU support depends on the browser and device; Chromium with WebGPU is the primary target. Firefox/Safari support varies by version. Web Workers, IndexedDB, the Storage API, and HTTPS/localhost are required for full functionality. GGUF support also depends on `@wllama/wllama` compatibility with the specific model architecture.
 
-An upstream WebLLM device-loss report exists for Qualcomm Adreno on Android: [mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836). Reported errors include `A valid external Instance reference no longer exists` and `VK_ERROR_DEVICE_LOST`. The issue was tested with WebLLM `0.2.84` and remains open; it is relevant compatibility evidence, not proof that every model/browser/device is affected. This error alone does not diagnose physical GPU damage. WebLLM does not automatically fall back to GGUF.
+An upstream WebLLM device-loss report exists for Qualcomm Adreno on Android: [mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836). Reported errors include `A valid external Instance reference no longer exists` and `VK_ERROR_DEVICE_LOST`. The issue was tested with WebLLM `0.2.84` and remains open; it is relevant compatibility evidence, not proof that every model/browser/device is affected. The app now warns without blocking. CPU fallback requires a separately selected GGUF model; browser APIs do not expose actual CPU/GPU utilization percentages.
 
 Browser tests verified the UI, settings, model catalog, mobile layout, and chat flow with a mock runtime. The test environment had no GPU adapter and could not access the CDN/model weights, so real model downloads and streamed WebLLM/GGUF inference were not verified. No successful real-model run is claimed. GPU reset handling applies to recognized failures and cannot guarantee recovery on every browser/driver.
 

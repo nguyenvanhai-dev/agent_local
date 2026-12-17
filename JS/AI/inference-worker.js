@@ -55,14 +55,13 @@ function describeError(error, operation) {
 function sendError(requestId, operation, error) {
   const { code, detail } = describeError(error, operation);
   const androidGPUMessage = activeGPUCompatibility?.android
-    ? "On Android, repeated WebLLM device-loss errors are a known WebGPU/Qualcomm GPU compatibility risk; this message alone does not diagnose hardware damage. Stop retrying WebLLM in this browser and use a compatible GGUF/WASM model instead."
-    : "This browser/runtime device-loss error alone does not establish physical GPU damage. If it repeats, stop retrying the same WebLLM model/browser and use a compatible GGUF/WASM model instead.";
+    ? "Some Android Qualcomm/Adreno browser and driver combinations have reported this compatibility issue; it does not diagnose hardware damage. To continue on CPU, load a compatible GGUF model with the WASM runtime."
+    : "This browser/runtime device-loss error alone does not establish physical GPU damage. To continue on CPU, load a compatible GGUF model with the WASM runtime.";
   const messages = {
-    WEBGPU_UNAVAILABLE: "WebGPU is unavailable in this browser or no compatible adapter was provided. This is a browser capability result, not evidence that the GPU is damaged. Try a supported browser or a compatible GGUF/WASM model.",
-    WEBGPU_ANDROID_ADRENO_UNSUPPORTED: "WebLLM is disabled for this Android Qualcomm Adreno adapter because WebLLM has a reported Android/Adreno device-loss issue. This is a browser/runtime compatibility limitation, not a diagnosis of damaged hardware. Use a compatible GGUF/WASM model instead.",
-    INSUFFICIENT_GPU_RESOURCES: "The GPU could not allocate enough resources for this model. Close other GPU-heavy tabs and try again.",
+    WEBGPU_UNAVAILABLE: "WebGPU is unavailable in this browser or no compatible adapter was provided. This is a browser capability result, not evidence that the GPU is damaged. Load a compatible GGUF model with the WASM runtime to use the CPU.",
+    INSUFFICIENT_GPU_RESOURCES: "The GPU could not allocate enough resources for this model. Close other GPU-heavy tabs and retry, or load a compatible GGUF model with the WASM runtime to use the CPU.",
     NETWORK_ERROR: "WebLLM or model files could not be downloaded. Check your connection and try again.",
-    MODEL_DISPOSED: "The browser released the model's WebGPU resources during inference. Load the model again; if it repeats, close other GPU-heavy tabs and try a smaller model.",
+    MODEL_DISPOSED: "The browser released the model's WebGPU resources during inference. Retry with fewer GPU-heavy tabs, or load a compatible GGUF model with the WASM runtime to use the CPU.",
     GPU_DEVICE_LOST: `WebLLM's WebGPU device or buffer became invalid during inference. ${androidGPUMessage}`,
     RUNTIME_INITIALIZATION_FAILED: `WebLLM could not initialize: ${detail}`,
     MODEL_INITIALIZATION_FAILED: `The model could not be initialized: ${detail}`,
@@ -110,14 +109,10 @@ async function initialize(requestId) {
     }
     if (!adapter) throw new WorkerRuntimeError("The browser did not provide a GPU adapter.", "WEBGPU_UNAVAILABLE");
     activeGPUCompatibility = inspectWebGPUCompatibility(adapter, self.navigator?.userAgent ?? "");
-    if (!activeGPUCompatibility.webLLMSupported) {
-      throw new WorkerRuntimeError(
-        "Android Qualcomm Adreno adapters are currently blocked for WebLLM because of a known device-loss compatibility risk.",
-        "WEBGPU_ANDROID_ADRENO_UNSUPPORTED"
-      );
-    }
-
-    sendStatus(requestId, "initializing", "Loading the pinned WebLLM runtime…");
+    const compatibilityNotice = activeGPUCompatibility.knownDeviceLossRisk
+      ? "Compatibility notice: some Android Qualcomm/Adreno devices have reported WebGPU device loss. This device is not blocked; inference will be attempted. "
+      : "";
+    sendStatus(requestId, "initializing", `${compatibilityNotice}Loading the pinned WebLLM runtime…`);
     webLLM = await import(WEBLLM_MODULE_URL);
     engine = new webLLM.MLCEngine({
       logLevel: "WARN",
@@ -136,7 +131,10 @@ async function initialize(requestId) {
 
   try {
     await initializing;
-    sendStatus(requestId, "runtime-ready", "WebLLM is ready. Load the model to begin.", { complete: true });
+    const compatibilityNotice = activeGPUCompatibility?.knownDeviceLossRisk
+      ? "Compatibility notice: Android Qualcomm/Adreno WebGPU may be unstable on some browser/driver combinations. "
+      : "";
+    sendStatus(requestId, "runtime-ready", `${compatibilityNotice}WebLLM is ready. Load the model to begin.`, { complete: true });
   } finally {
     initializing = null;
   }
@@ -155,12 +153,15 @@ async function loadModel(requestId, modelId, contextWindow) {
   loadingModel = true;
   modelLoadRequestId = requestId;
   currentModelId = null;
-  sendStatus(requestId, "loading-model", "Downloading model files from Hugging Face and initializing WebGPU…", { modelId });
+  const compatibilityNotice = activeGPUCompatibility?.knownDeviceLossRisk
+    ? "Android Qualcomm/Adreno compatibility warning; continuing with WebGPU. "
+    : "";
+  sendStatus(requestId, "loading-model", `${compatibilityNotice}Downloading model files from Hugging Face and initializing WebGPU…`, { modelId });
   try {
     const chatOptions = Number.isInteger(contextWindow) ? { context_window_size: contextWindow } : undefined;
     await engine.reload(modelId, chatOptions);
     currentModelId = modelId;
-    sendStatus(requestId, "model-ready", "Model ready. Responses are generated on this device.", {
+    sendStatus(requestId, "model-ready", `${compatibilityNotice}Model ready. Responses are generated on this device.`, {
       complete: true,
       modelId
     });

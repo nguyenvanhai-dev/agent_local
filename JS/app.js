@@ -3,6 +3,7 @@ import { initializeEvents } from "./events.js";
 import { initializeRouter } from "./router.js";
 import { chatController } from "./Chat/chat-controller.js";
 import { detectDeviceCapabilities, formatBytes } from "./AI/device-capability.js";
+import { inspectWebGPUCompatibility } from "./AI/webgpu-compatibility.js";
 import { LocalAIRuntime } from "./AI/runtime.js";
 import { GGUFLocalRuntime } from "./AI/gguf-runtime.js";
 import { ModelCatalog } from "./AI/model-catalog.js";
@@ -55,6 +56,14 @@ const elements = {
   clearMemoriesButton: document.querySelector("#clearMemoriesButton"),
   memoryList: document.querySelector("#memoryList"),
   performanceModeSelect: document.querySelector("#performanceModeSelect"),
+  activeRuntimeSummary: document.querySelector("#activeRuntimeSummary"),
+  cpuRuntimeRole: document.querySelector("#cpuRuntimeRole"),
+  gpuRuntimeRole: document.querySelector("#gpuRuntimeRole"),
+  cpuUsagePercent: document.querySelector("#cpuUsagePercent"),
+  gpuUsagePercent: document.querySelector("#gpuUsagePercent"),
+  openCpuRuntimeButton: document.querySelector("#openCpuRuntimeButton"),
+  switchToCpuButton: document.querySelector("#switchToCpuButton"),
+  cpuFallbackNotice: document.querySelector("#cpuFallbackNotice"),
   temperatureInput: document.querySelector("#temperatureInput"),
   topPInput: document.querySelector("#topPInput"),
   topKInput: document.querySelector("#topKInput"),
@@ -147,7 +156,37 @@ function renderInferenceReadiness() {
   }
 }
 
+function renderRuntimeMonitor(status = state.activeRuntime?.status) {
+  const activeRuntime = state.activeRuntime;
+  const isWebLLM = activeRuntime === runtime;
+  const isGGUF = activeRuntime === ggufRuntime;
+  const runtimeName = isWebLLM ? "WebLLM" : isGGUF ? "GGUF/WASM" : "None";
+  const runtimeState = status?.state ?? "idle";
+  const modelState = status?.modelLoaded
+    ? runtimeState === "generating" ? "generating" : "model loaded"
+    : runtimeState === "idle" ? "not loaded" : runtimeState;
+  elements.activeRuntimeSummary.textContent = `${runtimeName} · ${modelState}`;
+  elements.cpuRuntimeRole.textContent = isGGUF
+    ? "WASM inference on CPU"
+    : isWebLLM
+      ? "Runtime and browser coordination"
+      : "No active inference";
+  elements.gpuRuntimeRole.textContent = isWebLLM
+    ? "WebGPU model inference"
+    : isGGUF
+      ? "Not used by this runtime"
+      : "No active inference";
+  elements.cpuUsagePercent.textContent = "—%";
+  elements.gpuUsagePercent.textContent = "—%";
+}
+
 function renderRuntimeStatus(status) {
+  renderRuntimeMonitor(status);
+  const canFallbackToCpu = state.activeRuntime === runtime
+    && status.state === "error"
+    && ["GPU_DEVICE_LOST", "WEBGPU_UNAVAILABLE", "INSUFFICIENT_GPU_RESOURCES", "MODEL_DISPOSED"].includes(status.errorCode);
+  elements.switchToCpuButton.hidden = !canFallbackToCpu;
+  elements.cpuFallbackNotice.hidden = !canFallbackToCpu;
   elements.modelStatus.textContent = status.message;
   elements.modelIndicator.dataset.state = status.modelLoaded
     ? "ready"
@@ -281,8 +320,12 @@ function renderCapabilities(capabilities) {
 
   elements.capabilityWarnings.replaceChildren();
   const warnings = compatibility.warnings.length
-    ? compatibility.warnings
+    ? [...compatibility.warnings]
     : ["Browser capabilities were detected; this does not guarantee a model will fit or run."];
+  const gpuCompatibility = inspectWebGPUCompatibility(webGPU.adapterInfo, navigator.userAgent);
+  if (gpuCompatibility.knownDeviceLossRisk) {
+    warnings.push("Compatibility notice: some Android Qualcomm/Adreno browser and driver combinations report WebGPU device loss. This device is not blocked; try WebLLM, or choose GGUF/WASM to run inference on CPU if it fails.");
+  }
   warnings.forEach((warning) => {
     const item = document.createElement("li");
     item.textContent = warning;
@@ -943,6 +986,24 @@ async function importConversations(file) {
   }
 }
 
+function openCpuModelPicker() {
+  if (elements.settingsDialog.open) elements.settingsDialog.close();
+  if (state.hfRepository && elements.huggingFaceGgufSelect.value) {
+    void loadHuggingFaceGGUF();
+    return;
+  }
+  if (elements.ggufFilesInput.files?.length) {
+    void loadLocalGGUF();
+    return;
+  }
+  const modelButton = document.querySelector("#modelButton");
+  if (modelButton.getAttribute("aria-expanded") !== "true") modelButton.click();
+  window.requestAnimationFrame(() => {
+    elements.ggufFilesInput.scrollIntoView({ block: "center" });
+    elements.ggufFilesInput.focus();
+  });
+}
+
 async function requestPersistentStorage() {
   if (!navigator.storage?.persist) {
     showNotification("Persistent storage is not supported by this browser.");
@@ -974,6 +1035,7 @@ initializeEvents({
   onSetTheme: setTheme
 });
 state.activeRuntime = runtime;
+renderRuntimeMonitor(runtime.status);
 chatController.initialize().setRuntime(state.activeRuntime);
 elements.exportConversationsButton.addEventListener("click", exportConversations);
 elements.importConversationsButton.addEventListener("click", () => elements.importConversationsInput.click());
@@ -986,6 +1048,8 @@ elements.loadModelButton.addEventListener("click", loadSelectedWebLLMModel);
 elements.unloadModelButton.addEventListener("click", unloadActiveModel);
 elements.cancelModelLoadButton.addEventListener("click", cancelModelLoad);
 elements.deleteWebllmCacheButton.addEventListener("click", removeActiveWebLLMCache);
+elements.openCpuRuntimeButton.addEventListener("click", openCpuModelPicker);
+elements.switchToCpuButton.addEventListener("click", openCpuModelPicker);
 elements.loadLocalGgufButton.addEventListener("click", loadLocalGGUF);
 elements.huggingFaceModelForm.addEventListener("submit", findHuggingFaceGGUF);
 elements.loadHuggingFaceModelButton.addEventListener("click", loadHuggingFaceGGUF);

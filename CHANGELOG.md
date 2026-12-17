@@ -29,3 +29,5 @@
 - Filtered Wikipedia search queries and results for topic relevance before adding evidence or citations to a response.
 - Added a streaming parser that moves model `<think>`/`<analysis>` output into a separate collapsed reasoning panel, excludes it from later conversation context, and migrates legacy saved responses on restore.
 - Strengthened per-turn reply-language instructions so retrieved sources and prior English answers do not change the requested language.
+- Removed the Android Qualcomm/Adreno WebLLM block; affected adapters now receive a compatibility warning and are allowed to try inference.
+- Added a runtime-aware CPU/GPU settings table and a direct GGUF/WASM fallback control after WebGPU errors. CPU/GPU usage percentages remain unavailable because browser APIs do not expose per-tab utilization.

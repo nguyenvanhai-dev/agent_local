@@ -97,7 +97,8 @@
 .model-progress[hidden],
 .model-actions [hidden],
 .button-stop[hidden],
-.button-send[hidden] {
+.button-send[hidden],
+#switchToCpuButton[hidden] {
   display: none;
 }
 
@@ -493,6 +494,35 @@
   gap: 12px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
+}
+
+.runtime-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.runtime-usage-table th,
+.runtime-usage-table td {
+  padding: 8px 7px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.runtime-usage-table thead {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.runtime-usage-table tbody th {
+  white-space: nowrap;
+}
+
+.runtime-usage-table td:last-child {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .storage-summary {

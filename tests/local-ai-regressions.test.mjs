@@ -20,22 +20,22 @@ assert.equal(
   inspectWebGPUCompatibility(
     { info: { vendor: "Qualcomm", architecture: "Adreno-730" } },
     "Mozilla/5.0 (Linux; Android 14)"
-  ).webLLMSupported,
-  false
+  ).knownDeviceLossRisk,
+  true
 );
 assert.equal(
   inspectWebGPUCompatibility(
     { info: { vendor: "NVIDIA", architecture: "RTX" } },
     "Mozilla/5.0 (X11; Linux x86_64)"
-  ).webLLMSupported,
-  true
+  ).knownDeviceLossRisk,
+  false
 );
 assert.equal(
   inspectWebGPUCompatibility(
     { info: {} },
     "Mozilla/5.0 (Linux; Android 14)"
-  ).webLLMSupported,
-  true
+  ).knownDeviceLossRisk,
+  false
 );
 assert.ok(getModelStopSequences("local:SmolLM2-135M-Instruct-Q2_K.gguf").includes("<|im_end|>"));
 

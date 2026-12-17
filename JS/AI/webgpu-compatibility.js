@@ -19,11 +19,12 @@ export function inspectWebGPUCompatibility(adapter, userAgent = "") {
   const android = /android/i.test(userAgent);
   const adreno = /\badreno\b/i.test(fingerprint);
   const qualcomm = /\bqualcomm\b/i.test(fingerprint);
+  const knownDeviceLossRisk = android && (adreno || qualcomm);
 
   return {
     android,
     adreno,
     qualcomm,
-    webLLMSupported: !(android && (adreno || qualcomm))
+    knownDeviceLossRisk
   };
 }

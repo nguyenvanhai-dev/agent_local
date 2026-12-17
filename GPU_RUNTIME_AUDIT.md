@@ -17,9 +17,9 @@ The Xiaomi 12T Pro uses a Qualcomm Snapdragon 8+ Gen 1 / Adreno 730 GPU. WebLLM'
 
 ## Findings in the application
 
-- **Primary compatibility gap:** Android/Adreno was not screened before WebLLM model initialization. The app could repeatedly attempt a runtime/model combination implicated by the matching upstream issue.
-- **Repeated retry guidance was ineffective:** The prior error message suggested reloading and trying another model, although upstream reports indicate changing precision/model size/context may not avoid the Adreno failure.
-- **No automatic fallback:** GGUF/WASM is available only through the separate model manager flow. A WebLLM failure cannot switch runtimes safely or automatically.
+- **Compatibility warning, not a device block:** The upstream report justifies warning Android Qualcomm/Adreno users, but not rejecting every matching adapter. The current runtime proceeds with WebLLM and reports the risk.
+- **CPU fallback requires GGUF weights:** WebLLM and `@wllama/wllama` use separate runtimes and model formats. The settings/model manager now provides a direct CPU fallback action, but it cannot convert or reuse WebLLM weights; the user must provide a compatible GGUF model.
+- **Utilization percentages are unavailable:** Browser APIs do not expose per-tab CPU/GPU load. Settings show the active runtime and which processor it uses, while displaying `—%` instead of inventing a measurement.
 - **Memory gating is coarse:** `JS/AI/resource-estimator.js` blocks estimates above 700 MB only when `navigator.deviceMemory` classifies the device as `low`. An Android browser reporting 8 GB can bypass that gate even though Android shares system RAM with the GPU and its usable GPU budget is lower and dynamic.
 - **Runtime context plan was not passed to WebLLM:** `JS/app.js` computed a performance plan, but previously `LocalAIRuntime.loadModel()` and `inference-worker.js` passed only the model ID to `engine.reload()`. This audit now forwards `context_window_size` from ECO/BALANCED/PERFORMANCE to WebLLM's supported `reload(modelId, chatOpts)` API, so ECO's 2048-token window can reduce allocation. Upstream issue #836 reported the Adreno failure across context settings, so this is a memory-pressure mitigation, not a fix for the driver/kernel compatibility issue.
 - **The size estimate is not a guarantee:** The pinned registry estimates Qwen3 0.6B at 1403.34 MB, Qwen3 1.7B at 2036.66 MB, and SmolLM2 360M at 376.06 MB. The upstream Adreno report says the error occurred across different model sizes, so a smaller model may reduce memory pressure but is not a proven fix for this driver/runtime issue.
@@ -27,13 +27,14 @@ The Xiaomi 12T Pro uses a Qualcomm Snapdragon 8+ Gen 1 / Adreno 730 GPU. WebLLM'
 
 ## Changes made in this audit
 
-- Added adapter inspection to block WebLLM initialization when an Android adapter identifies itself as Qualcomm/Adreno. The message explains that this is a runtime compatibility limitation and points to GGUF/WASM.
-- Updated Android device-loss guidance to discourage repeated retries of the same WebLLM model/browser and clarify that the error is not a hardware diagnosis.
+- Initially added an Android Qualcomm/Adreno adapter block based on the upstream device-loss issue; the later user-requested change removed that block and retained only a warning.
+- Updated Android device-loss guidance to clarify that the error is not a hardware diagnosis and point to a compatible GGUF/WASM CPU model.
+- Added runtime-aware CPU/GPU roles and a CPU fallback action to Settings; actual processor utilization percentages remain unavailable in browser APIs.
 - Passed the selected resource plan's context window through `LocalAIRuntime` into WebLLM's documented reload options.
 - Added regression cases for Android Adreno detection, a non-Android adapter, and Android browsers that conceal adapter details.
 - Existing source already reset the WebLLM worker on recognized device loss; this audit retains that cleanup behavior.
 
-The hardware gate relies on adapter metadata that browsers may hide. When Android adapter details are unavailable, the runtime cannot reliably identify the GPU in advance; a later device-loss message now gives the Android-specific warning instead.
+The best-effort warning relies on adapter metadata that browsers may hide. When Android adapter details are unavailable, the runtime cannot reliably identify the GPU in advance; a later device-loss message still explains the compatibility risk and CPU/GGUF alternative.
 
 ## Repository inventory
 
