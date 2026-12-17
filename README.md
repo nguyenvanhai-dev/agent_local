@@ -1,87 +1,152 @@
 # VwuAI
 
-VwuAI is a static, browser-based local AI chat application. WebLLM runs model inference in a dedicated Web Worker using WebGPU. Chat messages and inference stay in the browser; the app has no backend and does not call an inference API.
+## Giới thiệu / Overview
 
-## Run locally
+**VI:** VwuAI là ứng dụng chat AI chạy trực tiếp trên trình duyệt. WebLLM thực hiện suy luận trong Web Worker bằng WebGPU; GGUF có thể chạy bằng WebAssembly. Tin nhắn và suy luận được xử lý trong trình duyệt; ứng dụng không có backend và không gọi API suy luận.
 
-Serve this directory with any static file server, then open its `http://localhost` URL. ES modules and service workers require a secure context; GitHub Pages provides HTTPS.
+**EN:** VwuAI is a browser-based local AI chat application. WebLLM runs inference in a Web Worker with WebGPU; GGUF models can use WebAssembly. Messages and inference are processed in the browser; the app has no backend and does not call an inference API.
 
-## Deploy to GitHub Pages
+## Chạy cục bộ / Run locally
 
-1. Push the project to a GitHub repository.
-2. In the repository, open **Settings → Pages**.
+**VI:** Dùng bất kỳ static file server nào để phục vụ thư mục này, sau đó mở URL `http://localhost` tương ứng. ES modules và Service Worker cần secure context; `localhost` được hỗ trợ.
+
+**EN:** Serve this directory with any static file server, then open its `http://localhost` URL. ES modules and service workers require a secure context; `localhost` is supported.
+
+## Triển khai GitHub Pages / Deploy to GitHub Pages
+
+**VI:**
+1. Đẩy dự án lên GitHub.
+2. Mở **Settings → Pages** trong repository.
+3. Ở **Build and deployment**, chọn **Deploy from a branch**.
+4. Chọn nhánh `main` và thư mục `/ (root)`, rồi lưu.
+5. Mở URL Pages được cấp. Đường dẫn tương đối cho phép ứng dụng chạy trong subpath của repository.
+
+Service Worker lưu cache application shell sau lần truy cập đầu tiên thành công để hỗ trợ mở ứng dụng offline. GitHub Pages cung cấp HTTPS.
+
+**EN:**
+1. Push the project to GitHub.
+2. Open **Settings → Pages** in the repository.
 3. Under **Build and deployment**, choose **Deploy from a branch**.
 4. Select the `main` branch and `/ (root)`, then save.
-5. Open the published Pages URL. All application files use relative paths, so the site also works under a repository subpath.
+5. Open the published Pages URL. Relative paths allow the app to run under a repository subpath.
 
-The service worker caches the application shell for offline loading after the first successful visit. GitHub Pages serves the site over HTTPS, as required for service workers.
+After the first successful visit, the service worker caches the application shell for offline app loading. GitHub Pages provides HTTPS.
 
-## Local models
+## Model cục bộ / Local models
 
-- The model manager lists verified WebLLM models from the official WebLLM `0.2.89` prebuilt configuration. That pinned version loads as a browser ES module from `esm.run` inside the inference worker.
-- Model files are downloaded from Hugging Face when you choose **Load model**. Download sizes are shown only when verified; browser storage estimates do not guarantee capacity.
-- GGUF models use the separate `@wllama/wllama` `4.1.0` WebAssembly runtime, loaded from pinned browser module and WASM URLs in its worker. Select local `.gguf` files (including complete numbered shard sets), or find a public Hugging Face repository and choose one of its GGUF files.
-- The Hugging Face lookup confirms that a public repository and GGUF file exist; it cannot establish that the model architecture, tokenizer, or file will load. The GGUF runtime checks compatibility while loading and reports failures. Private/gated repositories are not supported.
-- GGUF and WebLLM use different runtimes; only one model is kept active when switching between them. The model manager can inspect and remove cached artifacts where the runtime supports it.
-- The catalog includes Qwen3 0.6B and 1.7B multilingual models for Vietnamese, Russian, English, and Simplified Chinese, plus a smaller SmolLM2 360M English-focused option. Published VRAM estimates are advisory; the Qwen3 0.6B estimate is about 1.4 GB.
-- The first load requires an internet connection for the runtime and/or model files and can use substantial storage and GPU or system memory resources.
-- WebGPU availability and model fit depend on the browser and device. Loading can fail on unsupported GPUs or when resources are insufficient. No model weights are included in this repository.
-- WebLLM on Android Qualcomm Adreno is blocked when the browser exposes matching adapter details because of a reported device-loss compatibility issue. Some browsers hide GPU identity, so detection is best-effort; repeated WebGPU device loss on Android should be treated as a browser/driver/runtime compatibility problem first, not proof of hardware damage. Use a compatible GGUF/WASM model as the manual alternative.
-- WebLLM and browser-managed caches may retain runtime/model artifacts, subject to browser storage policies. Conversation and setting data are stored separately in IndexedDB.
+**VI:**
+- Model manager liệt kê các model WebLLM đã xác minh theo cấu hình prebuilt chính thức của WebLLM `0.2.89`. Runtime được tải dưới dạng browser ES module từ `esm.run` bên trong inference worker.
+- Khi chọn **Load model**, model files được tải từ Hugging Face. Chỉ hiển thị kích thước tải xuống khi đã xác minh; ước tính storage của trình duyệt không đảm bảo còn đủ dung lượng.
+- GGUF dùng runtime WebAssembly riêng `@wllama/wllama` phiên bản `4.1.0`. Có thể chọn tệp `.gguf` cục bộ (bao gồm đầy đủ các shard được đánh số) hoặc tìm repository Hugging Face công khai rồi chọn GGUF.
+- Kiểm tra Hugging Face chỉ xác nhận repository công khai và tệp GGUF tồn tại, không đảm bảo kiến trúc/tokenizer tương thích. Runtime kiểm tra khi tải model và báo lỗi nếu không hỗ trợ. Không hỗ trợ repository riêng tư hoặc gated.
+- WebLLM và GGUF là hai runtime riêng; khi chuyển runtime, chỉ một model được giữ hoạt động. Model manager có thể kiểm tra và xoá cache nếu runtime hỗ trợ.
+- Catalog có Qwen3 0.6B và 1.7B hướng tới đa ngôn ngữ (Việt, Nga, Anh, Trung giản thể), cùng SmolLM2 360M nhỏ hơn, chủ yếu hỗ trợ tiếng Anh. Ước tính VRAM là tham khảo; Qwen3 0.6B có mức công bố khoảng 1.4 GB.
+- Lần tải đầu cần mạng để lấy runtime/model và có thể cần nhiều dung lượng lưu trữ, RAM hệ thống hoặc bộ nhớ GPU. Repository không kèm model weights.
+- WebGPU và khả năng tải model phụ thuộc trình duyệt/thiết bị. Ở Android Qualcomm Adreno, WebLLM bị chặn khi browser cung cấp thông tin adapter khớp với GPU này do đã có báo cáo lỗi device-loss. Một số browser ẩn thông tin GPU nên nhận diện chỉ ở mức best-effort. Khi lỗi device-loss lặp lại trên Android, trước hết hãy xem đây là vấn đề tương thích browser/driver/runtime, không phải bằng chứng GPU hỏng. Có thể thử GGUF/WASM tương thích theo cách thủ công.
+- Browser có thể giữ runtime/model artifacts trong cache theo chính sách lưu trữ của mình. Dữ liệu hội thoại và cài đặt được lưu riêng trong IndexedDB.
 
-## Features and limitations
+**EN:**
+- The model manager lists verified WebLLM models from the official WebLLM `0.2.89` prebuilt configuration. The runtime is loaded as a browser ES module from `esm.run` inside the inference worker.
+- Choosing **Load model** downloads model files from Hugging Face. Download sizes are shown only when verified; browser storage estimates do not guarantee capacity.
+- GGUF uses the separate `@wllama/wllama` `4.1.0` WebAssembly runtime. Select local `.gguf` files (including complete numbered shard sets), or find a public Hugging Face repository and choose a GGUF file.
+- Hugging Face lookup confirms that a public repository and GGUF file exist; it cannot guarantee architecture/tokenizer compatibility. The runtime checks compatibility while loading and reports failures. Private or gated repositories are not supported.
+- WebLLM and GGUF are separate runtimes; only one model remains active when switching between them. The model manager can inspect and remove cached artifacts where supported by the runtime.
+- The catalog includes Qwen3 0.6B and 1.7B models intended for Vietnamese, Russian, English, and Simplified Chinese, plus a smaller SmolLM2 360M option focused primarily on English. VRAM estimates are advisory; Qwen3 0.6B has a published estimate of about 1.4 GB.
+- The first load requires network access for runtime/model files and may use substantial storage, system memory, or GPU memory. Model weights are not included in this repository.
+- WebGPU and model fit depend on the browser and device. WebLLM is blocked on Android Qualcomm Adreno when the browser exposes matching adapter details because of a reported device-loss issue. Some browsers hide GPU identity, so detection is best-effort. Repeated Android device loss should first be treated as a browser/driver/runtime compatibility issue, not proof of hardware damage. A compatible GGUF/WASM model can be tried manually.
+- Browsers may retain runtime/model artifacts according to their storage policies. Conversation and setting data are stored separately in IndexedDB.
 
-- Responsive light and dark chat interface with multi-conversation controls.
-- Safe Markdown rendering, code copying/highlighting, timestamps, progressive local output, and a stop-generation control.
-- Searchable verified WebLLM model catalog, model switching, progress and cancellation controls, public Hugging Face GGUF discovery, local GGUF import, and cache management.
-- Model-aware stop markers, repeated-output protection, serialized generation requests, and worker reset after recognized GPU device-loss errors.
-- ECO/BALANCED/PERFORMANCE context-window choices are applied when the selected WebLLM model supports context overrides; lower context may reduce memory use but does not work around the known Adreno kernel/driver issue.
-- Automatic or fixed reply language settings for Vietnamese, English (US), Russian, and Simplified Chinese, plus a careful-answer mode. These settings guide the selected model; they do not guarantee language quality or factual accuracy.
-- Optional Wikipedia search, enabled per message. When selected, the current query is sent to Wikipedia; conversation history is not included. Search requires internet access and is unavailable offline.
-- User-triggered checks for WebGPU, workers, IndexedDB, OPFS, and estimated browser storage.
-- The renderer supports common Markdown blocks and inline formatting, plus fenced code highlighting for common languages. Raw HTML is shown as text; tables and nested lists are not implemented.
-- Conversations and settings persist in IndexedDB; imported model artifacts are managed separately by the runtime/browser.
+## Tính năng và giới hạn / Features and limitations
 
-All application code is static HTML, CSS, and JavaScript. No backend or production Node.js runtime is required. Inference runs locally in WebLLM or the optional GGUF WebAssembly runtime; runtime modules and model artifacts are fetched from their pinned CDN/Hugging Face distribution sources. The service worker caches the application shell, not external runtime modules or model weights.
+**VI:**
+- Giao diện chat responsive, sáng/tối, nhiều cuộc hội thoại; Markdown an toàn, sao chép code, thời gian tin nhắn, hiển thị token dần và dừng sinh.
+- Catalog WebLLM có tìm kiếm, đổi model, theo dõi tiến độ/hủy tải; hỗ trợ tìm GGUF công khai trên Hugging Face, nhập GGUF cục bộ và quản lý cache.
+- Có stop marker theo model, phát hiện output lặp, tuần tự hoá yêu cầu sinh và khởi động lại worker khi nhận diện lỗi GPU device-loss. Chế độ ECO/BALANCED/PERFORMANCE áp dụng context window khi model WebLLM hỗ trợ override; context nhỏ hơn có thể giảm bộ nhớ nhưng không khắc phục lỗi kernel/driver Adreno đã biết.
+- Có chế độ ngôn ngữ tự động hoặc cố định: Tiếng Việt, Anh Mỹ, Nga, Trung giản thể; thêm chế độ trả lời cẩn trọng. Đây là hướng dẫn cho model, không đảm bảo chất lượng ngôn ngữ hay độ chính xác.
+- Tìm kiếm Wikipedia là tuỳ chọn theo từng tin nhắn. Khi bật, chỉ truy vấn hiện tại được gửi tới Wikipedia, không gửi lịch sử hội thoại. Cần Internet và không hoạt động offline.
+- Có kiểm tra thủ công WebGPU, Web Workers, IndexedDB, OPFS và ước tính dung lượng trình duyệt.
+- Renderer hỗ trợ một số Markdown phổ biến và code fence. HTML thô hiển thị dưới dạng văn bản; chưa hỗ trợ bảng và danh sách lồng nhau.
+- Hội thoại và cài đặt được lưu trong IndexedDB; model artifacts do runtime/trình duyệt quản lý riêng.
 
-## Upgrade modules
+**EN:**
+- Responsive light/dark chat UI with multiple conversations; safe Markdown, code copying, timestamps, progressive token output, and a stop control.
+- Searchable WebLLM catalog, model switching, progress/cancellation controls, public Hugging Face GGUF discovery, local GGUF import, and cache management.
+- Includes model-aware stop markers, repeated-output detection, serialized generation requests, and worker reset for recognized GPU device-loss errors. ECO/BALANCED/PERFORMANCE context windows are applied when supported by the selected WebLLM model; a smaller context may reduce memory use but does not fix the known Adreno kernel/driver issue.
+- Automatic or fixed reply language settings for Vietnamese, American English, Russian, and Simplified Chinese, plus a careful-answer mode. These settings guide the model but do not guarantee language quality or factual accuracy.
+- Optional Wikipedia search can be enabled per message. When selected, only the current query is sent to Wikipedia; conversation history is not included. Internet access is required; search is unavailable offline.
+- Manual checks for WebGPU, Web Workers, IndexedDB, OPFS, and estimated browser storage.
+- The renderer supports common Markdown and fenced code. Raw HTML is shown as text; tables and nested lists are not implemented.
+- Conversations and settings persist in IndexedDB; model artifacts are managed separately by the runtime/browser.
 
-- P1 conversation context: centralized system prompt, bounded context assembly, generation sampling, model stop sequences, and repetition protection.
-- P2 resource control: ECO/BALANCED/PERFORMANCE resource plans, context size, thread count, and safe pre-load capability checks.
-- P3 memory: versioned IndexedDB stores for confirmed facts, uncertain records, summaries, deduplicated restoration, and user deletion.
-- P4 model catalog: verified metadata, license metadata, and separate WebLLM/GGUF runtime selection.
-- P5 language: Unicode NFC normalization, language detection, fixed/auto mode foundations, 12-direction translation prompt construction, and output validation.
-- P6 adaptive runtime: device-tier and performance-mode guidance with lazy worker management and cancellation.
-- P7 offline: versioned application-shell and pinned runtime-asset caching; model weights remain browser-cache managed.
-- P8 settings: IndexedDB-backed performance, generation, context, memory, model, theme, and storage preferences.
-- P9 knowledge: text import, local chunking, lightweight local embeddings, and source-aware context retrieval.
-- P10 preparation: JSONL conversation dataset export for external LoRA/QLoRA training workflows.
+## Dữ liệu cục bộ và quyền riêng tư / Local data and privacy
 
-## v1.0 local data and privacy
+**VI:**
+- Hội thoại và cài đặt ứng dụng lưu trong IndexedDB database `vwuai-local`; tin nhắn được tách khỏi model cache.
+- Hội thoại được khôi phục sau khi tải lại trang. Export tạo JSON backup đã kiểm tra; import xác thực ID, role, thời gian, giới hạn tin nhắn và định dạng VwuAI.
+- Ước tính Storage API chỉ để tham khảo. Quota, eviction và quyền lưu trữ bền vững do trình duyệt kiểm soát.
+- Service Worker cache application shell, không cache model weights bên ngoài hoặc tải xuống lớn một cách mặc định.
+- Tải model từ Hugging Face và runtime/CDN cần Internet. Nội dung hội thoại riêng tư không được gửi tới các dịch vụ này. Việc xác minh repository chỉ gửi định danh repository; model files được tải trực tiếp. Wikipedia chỉ nhận truy vấn hiện tại khi người dùng bật tìm kiếm.
+- Markdown được render bằng text nodes và cú pháp giới hạn; không chèn raw HTML vào DOM.
 
-- Conversations and application settings are stored in IndexedDB under `vwuai-local`. Conversation messages are stored separately from model caches.
-- Conversations are restored after reload. Export creates a validated JSON backup; import validates IDs, roles, timestamps, message limits, and the VwuAI export format.
-- The Storage API estimate is informational only. Browser quotas, eviction, and persistent-storage permission are controlled by the browser.
-- The service worker caches the static application shell for an offline application load. It does not cache external model weights or blindly cache large downloads.
-- Hugging Face model downloads and pinned runtime module/CDN requests require network access. Private conversation text is not sent to those services. Hugging Face repository verification sends only repository identifiers; model downloads retrieve model files directly. The optional Wikipedia search sends only the current message query when explicitly enabled.
-- Markdown is rendered with text nodes and a restricted syntax renderer. Raw HTML is not inserted into the DOM.
+**EN:**
+- Conversations and application settings are stored in the `vwuai-local` IndexedDB database; messages are stored separately from model caches.
+- Conversations are restored after reload. Export creates a validated JSON backup; import validates IDs, roles, timestamps, message limits, and the VwuAI format.
+- Storage API estimates are informational. Browser quotas, eviction, and persistent-storage permission are controlled by the browser.
+- The service worker caches the application shell, not external model weights or large downloads by default.
+- Hugging Face model downloads and pinned runtime/CDN requests require Internet access. Private conversation text is not sent to these services. Repository verification sends only repository identifiers; model files are downloaded directly. Wikipedia receives only the current query when search is explicitly enabled.
+- Markdown is rendered with text nodes and a restricted syntax renderer; raw HTML is not inserted into the DOM.
 
-## Architecture
+## Kiến trúc / Architecture
 
-- `index.html` provides the semantic application shell and settings controls.
-- `CSS/` contains modular layout, component, chat, theme, and responsive styles.
-- `JS/Chat/` owns conversations, streaming state, and sanitized message rendering.
-- `JS/AI/` owns capability detection, WebLLM, GGUF runtime workers, and model catalog validation.
-- `JS/Language/` owns language detection, normalization, validation, dictionaries, and translation prompt construction; semantic translation depends on the selected local model.
-- `JS/Search/` owns opt-in Wikipedia search and source formatting.
-- `JS/Storage/local-database.js` owns the versioned IndexedDB schema and conversation/settings persistence.
-- `JS/app.js` coordinates UI state and runtime integration.
-- `sw.js` owns static application-shell caching and offline navigation fallback.
+**VI:**
+- `index.html`, `CSS/`: giao diện, bố cục responsive, component và theme.
+- `JS/AI/`: kiểm tra khả năng thiết bị, WebLLM/GGUF workers và runtimes, quản lý model, resource estimate và nhận diện tương thích GPU.
+- `JS/Chat/`: hội thoại, streaming, giới hạn output lặp và render nội dung an toàn.
+- `JS/Language/`: phát hiện/nghiệm chuẩn hoá/kiểm tra ngôn ngữ, dictionaries và tạo prompt dịch; dịch ngữ nghĩa cần model local phù hợp.
+- `JS/Memory/`, `JS/Knowledge/`, `JS/Search/`: bộ nhớ IndexedDB, truy xuất tài liệu cục bộ và Wikipedia search bật theo lựa chọn.
+- `JS/Storage/local-database.js`: schema IndexedDB và lưu trữ dữ liệu/cài đặt.
+- `JS/app.js`: điều phối giao diện và runtime; `sw.js`: cache application shell và fallback điều hướng offline.
 
-## Browser support and limitations
+**EN:**
+- `index.html`, `CSS/`: UI, responsive layout, components, and themes.
+- `JS/AI/`: device capability checks, WebLLM/GGUF workers and runtimes, model management, resource estimates, and GPU compatibility detection.
+- `JS/Chat/`: conversations, streaming, repeated-output limits, and safe message rendering.
+- `JS/Language/`: language detection, normalization, validation, dictionaries, and translation prompt construction; semantic translation requires a compatible local model.
+- `JS/Memory/`, `JS/Knowledge/`, `JS/Search/`: IndexedDB memory, local document retrieval, and opt-in Wikipedia search.
+- `JS/Storage/local-database.js`: IndexedDB schema and data/settings persistence.
+- `JS/app.js`: UI/runtime coordination; `sw.js`: application-shell caching and offline navigation fallback.
 
-WebGPU support is browser/device dependent. Chromium-family browsers with WebGPU are the primary target. Firefox and Safari support varies and should be treated as limited until a local adapter is detected. Web Workers, IndexedDB, the Storage API, and HTTPS/localhost are required for complete functionality. GGUF support depends on `@wllama/wllama` compatibility and the specific GGUF architecture.
+## Hỗ trợ trình duyệt và kiểm thử / Browser support and testing
 
-Qualcomm Adreno Android devices have a reported upstream WebLLM device-loss issue ([mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836)) with errors including `A valid external Instance reference no longer exists` and `VK_ERROR_DEVICE_LOST`. This is a known software/runtime compatibility risk and does not by itself diagnose physical GPU damage. WebLLM failures do not automatically fall back to GGUF.
+**VI:** WebGPU phụ thuộc trình duyệt và thiết bị; Chromium có WebGPU là mục tiêu chính. Hỗ trợ Firefox/Safari thay đổi theo phiên bản. Cần Web Workers, IndexedDB, Storage API và HTTPS/localhost cho đầy đủ chức năng. GGUF còn phụ thuộc khả năng tương thích của `@wllama/wllama` với kiến trúc model cụ thể.
 
-The browser smoke test verified the chat/settings UI, language and search controls, model catalog rendering, and mobile-width layout without console errors. The test environment did not provide a GPU adapter or successfully access pinned CDN modules, so actual WebLLM/WebAssembly model download and streamed inference could not be verified. No successful model test is claimed. GPU reset handling covers recognized device-loss errors but cannot guarantee recovery on every browser/driver.
+Qualcomm Adreno trên Android có báo cáo upstream WebLLM device-loss [mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836), với lỗi gồm `A valid external Instance reference no longer exists` và `VK_ERROR_DEVICE_LOST`. Issue được thử nghiệm trên WebLLM `0.2.84` và vẫn mở; đây là bằng chứng tương thích liên quan, không xác nhận mọi model/browser/thiết bị bị ảnh hưởng. Lỗi này tự nó không chẩn đoán GPU vật lý bị hỏng. WebLLM không tự động chuyển sang GGUF.
+
+Kiểm thử browser xác nhận giao diện, cài đặt, model catalog, layout mobile và luồng chat bằng runtime giả lập. Môi trường kiểm thử không có GPU adapter và không truy cập được CDN/model weights nên chưa xác minh tải model thật hay inference streaming bằng WebLLM/GGUF. Không tuyên bố model thật đã chạy thành công. Xử lý reset GPU chỉ áp dụng cho các lỗi đã nhận diện và không đảm bảo khôi phục được mọi browser/driver.
+
+**EN:** WebGPU support depends on the browser and device; Chromium with WebGPU is the primary target. Firefox/Safari support varies by version. Web Workers, IndexedDB, the Storage API, and HTTPS/localhost are required for full functionality. GGUF support also depends on `@wllama/wllama` compatibility with the specific model architecture.
+
+An upstream WebLLM device-loss report exists for Qualcomm Adreno on Android: [mlc-ai/web-llm#836](https://github.com/mlc-ai/web-llm/issues/836). Reported errors include `A valid external Instance reference no longer exists` and `VK_ERROR_DEVICE_LOST`. The issue was tested with WebLLM `0.2.84` and remains open; it is relevant compatibility evidence, not proof that every model/browser/device is affected. This error alone does not diagnose physical GPU damage. WebLLM does not automatically fall back to GGUF.
+
+Browser tests verified the UI, settings, model catalog, mobile layout, and chat flow with a mock runtime. The test environment had no GPU adapter and could not access the CDN/model weights, so real model downloads and streamed WebLLM/GGUF inference were not verified. No successful real-model run is claimed. GPU reset handling applies to recognized failures and cannot guarantee recovery on every browser/driver.
+
+## Các giai đoạn nâng cấp / Upgrade modules
+
+| Giai đoạn / Phase | Nội dung / Scope |
+|---|---|
+| P1 | **VI:** System prompt, context giới hạn, sampling, stop sequence và chống lặp. **EN:** System prompt, bounded context, sampling, stop sequences, and repetition protection. |
+| P2 | **VI:** Resource plan ECO/BALANCED/PERFORMANCE, context window, threads và kiểm tra trước khi tải. **EN:** ECO/BALANCED/PERFORMANCE resource plans, context window, threads, and pre-load checks. |
+| P3 | **VI:** IndexedDB memory, summary, truy xuất và điều khiển cho người dùng. **EN:** IndexedDB memory, summaries, retrieval, and user controls. |
+| P4 | **VI:** Model catalog và tách WebLLM/GGUF runtime. **EN:** Model catalog and separate WebLLM/GGUF runtimes. |
+| P5 | **VI:** Chuẩn hoá Unicode, phát hiện ngôn ngữ và nền tảng prompt dịch. **EN:** Unicode normalization, language detection, and translation prompt foundations. |
+| P6 | **VI:** Gợi ý runtime theo khả năng thiết bị, lazy workers và huỷ tác vụ. **EN:** Device-aware runtime guidance, lazy workers, and cancellation. |
+| P7 | **VI:** Cache application shell có version; model weights vẫn do browser cache quản lý. **EN:** Versioned application-shell caching; model weights remain browser-cache managed. |
+| P8 | **VI:** Cài đặt model, hiệu năng, generation, context, memory, theme và storage. **EN:** Model, performance, generation, context, memory, theme, and storage settings. |
+| P9 | **VI:** Nhập văn bản, chunking, embedding nhẹ và truy xuất có nguồn. **EN:** Text import, chunking, lightweight embeddings, and source-aware retrieval. |
+| P10 | **VI:** Xuất JSONL cho quy trình LoRA/QLoRA bên ngoài. **EN:** JSONL export for external LoRA/QLoRA workflows. |
+
+## Giấy phép và đóng góp / License and contributions
+
+**VI:** Hãy kiểm tra giấy phép của từng model trước khi sử dụng hoặc phân phối. Model weights không nằm trong repository này.
+
+**EN:** Review each model's license before use or redistribution. Model weights are not included in this repository.
