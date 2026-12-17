@@ -6,11 +6,16 @@ Date: 2026-12-17
 
 | Test | Result | Coverage |
 |---|---|---|
-| `tests/local-ai-regressions.test.mjs` | PASS | Existing chat, language, search, repetition, Adreno warning, and worker request behavior |
+| `tests/local-ai-regressions.test.mjs` | PASS | Chat, language, search, repetition, Adreno handling, Qwen3 request overrides, WebGPU device/buffer probe failures, worker timeout, and reasoning-tag preservation |
 | `tests/p1-p2-core.test.mjs` | PASS | Bounded conversation context, sampling, resource-plan warnings and confirmation gate |
 | `tests/p3-memory.test.mjs` | PASS | Existing IndexedDB memory behavior |
 | `tests/p4-p10-core.test.mjs` | PASS | Existing language, storage, knowledge, and export behavior |
 | `tests/runtime-model-center.test.mjs` | PASS | Runtime choice, retry cap, GPU error classification, SHA-256 vectors, GGUF v3 metadata/header checks, incomplete shards, resource estimates, device profiler output, HTTPS/private-host rejection, fake OPFS streaming, Range resume, CORS/network error propagation |
+| Qwen3 request mode | PASS (mock/source check) | Qwen3 uses WebLLM `enable_thinking: false`; other model IDs do not receive the Qwen override |
+| WebGPU preflight | PASS (mock only) | Device creation, small storage buffer write/queue completion, limit capture, allocation failure, initialization failure, and simulated device loss |
+| Worker request timeout | PASS (mock only) | Idle timeout terminates the worker and rejects the pending request with `REQUEST_TIMEOUT` |
+| Reasoning stream parser | PASS | Matched leading reasoning tags are separated; unmatched closing tags, literal tags after answer text, and incomplete trailing text are not discarded |
+| Output integrity check | PASS (synthetic text only) | Foreign scripts, malformed Unicode/control characters detected; code and URLs excluded from checks |
 | JavaScript syntax (`node --check` over `JS/` and `tests/`) | PASS | All tracked and added JavaScript modules |
 | JSON parse (`Data/model-catalog.json`, `Data/app-config.json`) | PASS | Catalog and app configuration |
 | HTML selector/ID check | PASS | All static app selectors exist; 130 HTML IDs are unique |
@@ -24,6 +29,7 @@ The download tests use a synthetic GGUF fixture and fake OPFS/fetch objects. The
 |---|---|
 | Chromium headless, local static server | PASS: app loaded; 5 WebLLM catalog entries rendered; no browser console errors |
 | Mobile viewport 390 × 844 | PASS: document width remained 390px; no horizontal page overflow |
+| Stability follow-up browser smoke (shell v22) | PASS: app and updated modules loaded at 390 × 844; Qwen3 thinking override, reasoning parsing, and foreign-script warning exercised; no browser console errors |
 | Model Center controls | PASS: custom `.gguf` upload and HTTPS URL/checksum controls present |
 | Model language guidance | PASS: Model Center displays catalog language tags and warns that Vietnamese quality is unverified or not listed |
 | Settings UI | PASS: runtime mode, device profile, and Advanced Settings controls present |
@@ -43,3 +49,15 @@ The download tests use a synthetic GGUF fixture and fake OPFS/fetch objects. The
 | Laptop GPU | Not run | Not run | No real GPU adapter/model test |
 
 No hardware compatibility claim is made for those targets. Real inference, load/unload under memory pressure, interrupted downloads against Hugging Face, browser eviction, Android streaming, and real adapter recovery remain manual/device validation items.
+
+## Critical stability follow-up
+
+| Model / platform | Result |
+|---|---|
+| Qwen3 0.6B on Reno 4Z / Xiaomi 12T Pro | NOT RUN: physical devices and diagnostic logs unavailable |
+| Qwen3 1.7B Vietnamese output | NOT RUN: real model weights/inference unavailable; fluency not asserted |
+| Qwen3 thinking configuration | PASS (source + request mock): WebLLM v0.2.89 Qwen3 example documents thinking-on by default and the worker now sends the documented disable option |
+| Tokenizer/weights integrity at runtime | NOT VERIFIED: IDs/config mapping checked against pinned WebLLM prebuilt catalog; downloaded cache bytes/hash not independently inspected |
+| WebGPU model-size allocation and shader compatibility | NOT RUN: the new mock preflight only validates a 256-byte storage buffer and queue submission; it cannot represent model allocation or device-specific shaders |
+
+All model and device rows marked NOT RUN remain unverified. Unit tests and the small-buffer preflight are not real inference and are not reported as model compatibility passes.

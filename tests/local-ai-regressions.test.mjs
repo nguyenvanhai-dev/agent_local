@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { classifyGpuFailure } from "../JS/AI/gpu-error-classifier.js";
-import { inspectWebGPUCompatibility } from "../JS/AI/webgpu-compatibility.js";
-import { getModelStopSequences } from "../JS/AI/generation-config.js";
+import { getModelRequestOverrides, getModelStopSequences } from "../JS/AI/generation-config.js";
+import { inspectWebGPUCompatibility, probeWebGPUAdapter } from "../JS/AI/webgpu-compatibility.js";
 import { GenerationGate } from "../JS/Chat/generation-gate.js";
 import { ConversationManager } from "../JS/Chat/conversation-manager.js";
 import { findRepetitionStart } from "../JS/Chat/repetition-guard.js";
@@ -16,6 +16,70 @@ assert.equal(
   "GPU_DEVICE_LOST"
 );
 assert.equal(classifyGpuFailure(new Error("out of memory")), "INSUFFICIENT_GPU_RESOURCES");
+assert.deepEqual(getModelRequestOverrides("Qwen3-0.6B-q4f16_1-MLC"), {
+  extra_body: { enable_thinking: false }
+});
+assert.deepEqual(getModelRequestOverrides("Qwen3-1.7B-q4f16_1-MLC"), {
+  extra_body: { enable_thinking: false }
+});
+assert.deepEqual(getModelRequestOverrides("Llama-3.2-1B-Instruct-q4f16_1-MLC"), {});
+const probedBuffer = { destroyed: false, destroy() { this.destroyed = true; } };
+const probeDevice = {
+  queue: {
+    writeBuffer() {},
+    async onSubmittedWorkDone() {}
+  },
+  lost: new Promise(() => {}),
+  pushErrorScope() {},
+  async popErrorScope() { return null; },
+  createBuffer({ size }) {
+    assert.equal(size, 256);
+    return probedBuffer;
+  },
+  destroy() {}
+};
+const gpuProbe = await probeWebGPUAdapter({
+  limits: { maxBufferSize: 1024, maxStorageBufferBindingSize: 512 },
+  features: new Set(["shader-f16"]),
+  async requestDevice() { return probeDevice; }
+});
+assert.equal(gpuProbe.bufferProbePassed, true);
+assert.equal(gpuProbe.maxStorageBufferBindingSize, 512);
+assert.equal(probedBuffer.destroyed, true);
+await assert.rejects(
+  probeWebGPUAdapter({
+    async requestDevice() {
+      return {
+        queue: { writeBuffer() {}, async onSubmittedWorkDone() {} },
+        lost: new Promise(() => {}),
+        createBuffer() { throw new Error("GPU out of memory"); },
+        destroy() {}
+      };
+    }
+  }),
+  (error) => error.code === "INSUFFICIENT_GPU_RESOURCES"
+);
+await assert.rejects(
+  probeWebGPUAdapter({
+    async requestDevice() {
+      return {
+        queue: { writeBuffer() {}, async onSubmittedWorkDone() {} },
+        lost: Promise.resolve({ reason: "unknown", message: "simulated device loss" }),
+        createBuffer() { return { destroy() {} }; },
+        destroy() {}
+      };
+    }
+  }),
+  (error) => error.code === "GPU_DEVICE_LOST"
+);
+await assert.rejects(
+  probeWebGPUAdapter({ async requestDevice() { throw new Error("device request rejected"); } }),
+  (error) => error.code === "GPU_DEVICE_INITIALIZATION_FAILED"
+);
+await assert.rejects(
+  probeWebGPUAdapter(null),
+  (error) => error.code === "GPU_DEVICE_INITIALIZATION_FAILED"
+);
 assert.equal(
   inspectWebGPUCompatibility(
     { info: { vendor: "Qualcomm", architecture: "Adreno-730" } },
@@ -71,7 +135,22 @@ assert.deepEqual(incompleteReasoningParser.push("<think>unfinished"), {
 assert.deepEqual(incompleteReasoningParser.finish(), { answer: "", reasoning: "", incomplete: true });
 const partialTagParser = new ReasoningStreamParser();
 assert.deepEqual(partialTagParser.push("<thi"), { answer: "", reasoning: "" });
-assert.deepEqual(partialTagParser.finish(), { answer: "", reasoning: "", incomplete: false });
+assert.deepEqual(partialTagParser.finish(), { answer: "<thi", reasoning: "", incomplete: false });
+const literalTagParser = new ReasoningStreamParser();
+assert.deepEqual(literalTagParser.push("The literal <think> tag"), {
+  answer: "The literal <think> tag",
+  reasoning: ""
+});
+assert.deepEqual(literalTagParser.finish(), { answer: "", reasoning: "", incomplete: false });
+const unmatchedClosingParser = new ReasoningStreamParser();
+assert.deepEqual(unmatchedClosingParser.push("This text includes </think> literally"), {
+  answer: "This text includes </think> literally",
+  reasoning: ""
+});
+assert.equal(
+  new ReasoningStreamParser().finish().answer,
+  ""
+);
 
 const restoredConversation = new ConversationManager().restore([{
   id: "legacy",
@@ -85,6 +164,14 @@ const restoredConversation = new ConversationManager().restore([{
 }]).getConversation("legacy");
 assert.equal(restoredConversation.messages[0].content, "Trả lời bằng tiếng Việt.");
 assert.equal(restoredConversation.messages[0].reasoning, "English planning text");
+assert.equal(
+  new LanguageEngine().validateOutput("Здравствуй это длинный текст для тестирования языка", "vi-VN").valid,
+  false
+);
+assert.equal(
+  new LanguageEngine().validateOutput("`你好这是一个代码示例` English prose only.", "en-US").valid,
+  true
+);
 
 const originalFetch = globalThis.fetch;
 let requestedUrl;
@@ -134,6 +221,7 @@ const OriginalWorker = globalThis.Worker;
 class TestWorker {
   listeners = new Map();
   lastMessage = null;
+  terminated = false;
 
   addEventListener(type, listener) {
     this.listeners.set(type, listener);
@@ -143,7 +231,9 @@ class TestWorker {
     this.lastMessage = message;
   }
 
-  terminate() {}
+  terminate() {
+    this.terminated = true;
+  }
 
   respond(data) {
     this.listeners.get("message")?.({ data });
@@ -165,6 +255,39 @@ try {
     complete: true
   });
   await loadPromise;
+
+  const failedRuntime = new LocalAIRuntime();
+  failedRuntime.createWorker();
+  const workerBeforeLoss = failedRuntime.worker;
+  const initializePromise = failedRuntime.request("INITIALIZE");
+  const initializeRequestId = workerBeforeLoss.lastMessage.requestId;
+  workerBeforeLoss.respond({
+    type: "ERROR",
+    requestId: initializeRequestId,
+    operation: "INITIALIZE",
+    code: "GPU_DEVICE_LOST",
+    message: "simulated device loss"
+  });
+  await assert.rejects(initializePromise, (error) => error.code === "GPU_DEVICE_LOST");
+  assert.equal(workerBeforeLoss.terminated, true);
+  assert.equal(failedRuntime.worker, null);
+
+  const timedRuntime = new LocalAIRuntime();
+  timedRuntime.createWorker();
+  const timeoutPromise = timedRuntime.request("GENERATE");
+  const [timeoutId, pendingRequest] = timedRuntime.pendingRequests.entries().next().value;
+  pendingRequest.timeoutMs = 1;
+  timedRuntime.refreshRequestTimeout(timeoutId, pendingRequest);
+  const originalConsoleError = console.error;
+  let structuredFailure;
+  console.error = (message) => { structuredFailure = message; };
+  try {
+    await assert.rejects(timeoutPromise, (error) => error.code === "REQUEST_TIMEOUT");
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(JSON.parse(structuredFailure).code, "REQUEST_TIMEOUT");
+  assert.equal(timedRuntime.worker, null);
 } finally {
   globalThis.Worker = OriginalWorker;
 }

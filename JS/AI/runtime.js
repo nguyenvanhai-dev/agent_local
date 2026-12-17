@@ -2,6 +2,14 @@ import { ModelCatalog } from "./model-catalog.js";
 import { canAttemptWebGPULoad } from "./runtime-mode.js";
 
 let requestSequence = 0;
+const REQUEST_IDLE_TIMEOUTS_MS = Object.freeze({
+  INITIALIZE: 90_000,
+  LOAD_MODEL: 300_000,
+  GENERATE: 300_000,
+  UNLOAD: 60_000,
+  CACHE_STATUS: 60_000,
+  CACHE_REMOVE: 60_000
+});
 
 function createRequestId() {
   return globalThis.crypto?.randomUUID?.() ?? `runtime-${Date.now()}-${requestSequence++}`;
@@ -94,7 +102,10 @@ export class LocalAIRuntime {
     this.modelId = null;
     this.initializationPromise = null;
     const error = new RuntimeError("The model load was cancelled.", "CANCELLED", "LOAD_MODEL");
-    this.pendingRequests.forEach((request) => request.reject(error));
+    this.pendingRequests.forEach((request) => {
+      clearTimeout(request.timeoutId);
+      request.reject(error);
+    });
     this.pendingRequests.clear();
     this.publishStatus({
       state: "cancelled",
@@ -204,10 +215,20 @@ export class LocalAIRuntime {
   request(type, payload = {}, handlers = {}, requestId = createRequestId()) {
     if (!this.worker) throw new RuntimeError("The inference worker is not running.", "WORKER_FAILURE", type);
     return new Promise((resolve, reject) => {
-      this.pendingRequests.set(requestId, { resolve, reject, handlers, operation: type });
+      const pending = {
+        resolve,
+        reject,
+        handlers,
+        operation: type,
+        timeoutMs: REQUEST_IDLE_TIMEOUTS_MS[type] ?? 60_000,
+        timeoutId: null
+      };
+      this.pendingRequests.set(requestId, pending);
+      this.refreshRequestTimeout(requestId, pending);
       try {
         this.worker.postMessage({ type, requestId, ...payload });
       } catch (error) {
+        clearTimeout(pending.timeoutId);
         this.pendingRequests.delete(requestId);
         reject(new RuntimeError(
           `The ${type.toLowerCase()} request could not be sent to the inference worker.`,
@@ -218,9 +239,22 @@ export class LocalAIRuntime {
     });
   }
 
+  refreshRequestTimeout(requestId, pending) {
+    clearTimeout(pending.timeoutId);
+    pending.timeoutId = setTimeout(() => {
+      if (this.pendingRequests.get(requestId) !== pending) return;
+      this.failWorker(
+        `The ${pending.operation.toLowerCase()} request made no progress for ${Math.max(1, Math.ceil(pending.timeoutMs / 1000))} seconds. The inference worker was restarted.`,
+        "REQUEST_TIMEOUT",
+        pending.operation
+      );
+    }, pending.timeoutMs);
+  }
+
   handleMessage(message) {
     if (!message || typeof message !== "object") return;
     const pending = this.pendingRequests.get(message.requestId);
+    if (pending) this.refreshRequestTimeout(message.requestId, pending);
 
     if (message.type === "TOKEN") {
       pending?.handlers.onToken?.(message.text);
@@ -232,6 +266,7 @@ export class LocalAIRuntime {
       if (!cacheOperation) this.updateRuntimeState(message);
       pending?.handlers.onProgress?.(message);
       if (message.complete && pending) {
+        clearTimeout(pending.timeoutId);
         this.pendingRequests.delete(message.requestId);
         pending.resolve({
           status: message.status,
@@ -261,10 +296,19 @@ export class LocalAIRuntime {
       if ([
         "GPU_DEVICE_LOST",
         "GPU_VALIDATION_ERROR",
+        "GPU_DEVICE_INITIALIZATION_FAILED",
+        "GPU_BUFFER_PROBE_FAILED",
         "WEBGPU_UNAVAILABLE",
         "INSUFFICIENT_GPU_RESOURCES"
       ].includes(message.code)) this.consecutiveGpuFailures += 1;
-      if (["MODEL_DISPOSED", "GPU_DEVICE_LOST", "INSUFFICIENT_GPU_RESOURCES"].includes(message.code)) {
+      if ([
+        "MODEL_DISPOSED",
+        "GPU_DEVICE_LOST",
+        "GPU_VALIDATION_ERROR",
+        "GPU_DEVICE_INITIALIZATION_FAILED",
+        "GPU_BUFFER_PROBE_FAILED",
+        "INSUFFICIENT_GPU_RESOURCES"
+      ].includes(message.code)) {
         this.worker?.terminate();
         this.worker = null;
         this.runtimeReady = false;
@@ -276,11 +320,13 @@ export class LocalAIRuntime {
           state: "error",
           message: error.message,
           errorCode: error.code,
+          operation: error.operation,
           modelLoaded: this.modelLoaded,
-          modelId: this.modelId
+          modelId: message.modelId ?? this.modelId
         });
       }
       if (pending) {
+        clearTimeout(pending.timeoutId);
         this.pendingRequests.delete(message.requestId);
         pending.reject(error);
       }
@@ -314,21 +360,34 @@ export class LocalAIRuntime {
     this.onStatus(this.status);
   }
 
-  failWorker(message) {
+  failWorker(message, code = "WORKER_FAILURE", operation = "WORKER") {
+    const failedModelId = this.modelId;
     this.worker?.terminate();
     this.worker = null;
     this.runtimeReady = false;
     this.modelLoaded = false;
     this.modelId = null;
-    const error = new RuntimeError(message, "WORKER_FAILURE", "WORKER");
+    const error = new RuntimeError(message, code, operation);
+    console.error(JSON.stringify({
+      type: "local-ai-worker-failure",
+      timestamp: new Date().toISOString(),
+      operation,
+      code,
+      modelId: failedModelId,
+      message
+    }));
     this.publishStatus({
       state: "error",
       message: error.message,
       errorCode: error.code,
+      operation: error.operation,
       modelLoaded: false,
       modelId: null
     });
-    this.pendingRequests.forEach((request) => request.reject(error));
+    this.pendingRequests.forEach((request) => {
+      clearTimeout(request.timeoutId);
+      request.reject(error);
+    });
     this.pendingRequests.clear();
   }
 }

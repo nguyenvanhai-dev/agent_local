@@ -10,6 +10,7 @@ export class ReasoningStreamParser {
   constructor() {
     this.pending = "";
     this.activeTag = null;
+    this.answerStarted = false;
   }
 
   push(chunk) {
@@ -27,14 +28,23 @@ export class ReasoningStreamParser {
       ]).map((candidate) => ({
         ...candidate,
         index: lowerInput.indexOf(candidate.value)
-      })).filter((candidate) => candidate.index >= 0)
+      })).filter((candidate) => {
+        if (candidate.index < 0) return false;
+        if (candidate.closes) return this.activeTag === candidate.closes;
+        return !this.activeTag
+          && !this.answerStarted
+          && `${answer}${input.slice(0, candidate.index)}`.trim() === "";
+      })
         .sort((left, right) => left.index - right.index);
       const match = matches[0];
 
       if (match) {
         const preceding = input.slice(0, match.index);
         if (this.activeTag) reasoning += preceding;
-        else answer += preceding;
+        else {
+          answer += preceding;
+          if (preceding.trim()) this.answerStarted = true;
+        }
         input = input.slice(match.index + match.value.length);
         if (match.opens && !this.activeTag) this.activeTag = match.opens;
         else if (match.closes && this.activeTag === match.closes) this.activeTag = null;
@@ -50,14 +60,20 @@ export class ReasoningStreamParser {
         if (isPartialTag) {
           const safeText = input.slice(0, lastOpeningBracket);
           if (this.activeTag) reasoning += safeText;
-          else answer += safeText;
+          else {
+            answer += safeText;
+            if (safeText.trim()) this.answerStarted = true;
+          }
           this.pending = input.slice(lastOpeningBracket);
           break;
         }
       }
 
       if (this.activeTag) reasoning += input;
-      else answer += input;
+      else {
+        answer += input;
+        if (input.trim()) this.answerStarted = true;
+      }
       break;
     }
 
@@ -67,13 +83,9 @@ export class ReasoningStreamParser {
   finish() {
     const tail = this.pending;
     this.pending = "";
-    const lowerTail = tail.toLowerCase();
-    const isPartialTag = REASONING_TAGS.some(({ open, close }) =>
-      [open, close].some((tag) => tag.startsWith(lowerTail) && lowerTail.length < tag.length)
-    );
     return this.activeTag
       ? { answer: "", reasoning: tail, incomplete: true }
-      : { answer: isPartialTag ? "" : tail, reasoning: "", incomplete: false };
+      : { answer: tail, reasoning: "", incomplete: false };
   }
 }
 

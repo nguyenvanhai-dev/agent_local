@@ -63,3 +63,9 @@ export function getModelStopSequences(modelId = "") {
   if (/smollm/i.test(modelId)) return ["<|im_end|>", "<|endoftext|>"];
   return ["<|endoftext|>", "</s>", "<eos>"];
 }
+
+export function getModelRequestOverrides(modelId = "") {
+  return /^Qwen3-/i.test(modelId)
+    ? { extra_body: { enable_thinking: false } }
+    : {};
+}

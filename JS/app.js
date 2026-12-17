@@ -226,7 +226,15 @@ function renderRuntimeStatus(status) {
   renderRuntimeMonitor(status);
   const canFallbackToCpu = state.activeRuntime === runtime
     && status.state === "error"
-    && ["GPU_DEVICE_LOST", "WEBGPU_UNAVAILABLE", "INSUFFICIENT_GPU_RESOURCES", "MODEL_DISPOSED"].includes(status.errorCode);
+    && [
+      "GPU_DEVICE_LOST",
+      "GPU_VALIDATION_ERROR",
+      "GPU_DEVICE_INITIALIZATION_FAILED",
+      "GPU_BUFFER_PROBE_FAILED",
+      "WEBGPU_UNAVAILABLE",
+      "INSUFFICIENT_GPU_RESOURCES",
+      "MODEL_DISPOSED"
+    ].includes(status.errorCode);
   elements.switchToCpuButton.hidden = !canFallbackToCpu;
   elements.cpuFallbackNotice.hidden = !canFallbackToCpu;
   elements.modelStatus.textContent = status.message;
@@ -291,7 +299,15 @@ async function maybeAutoFallback(status) {
     state.runtimeMode !== "auto"
     || state.activeRuntime !== runtime
     || status.state !== "error"
-    || !["GPU_DEVICE_LOST", "WEBGPU_UNAVAILABLE", "INSUFFICIENT_GPU_RESOURCES", "MODEL_DISPOSED"].includes(status.errorCode)
+    || ![
+      "GPU_DEVICE_LOST",
+      "GPU_VALIDATION_ERROR",
+      "GPU_DEVICE_INITIALIZATION_FAILED",
+      "GPU_BUFFER_PROBE_FAILED",
+      "WEBGPU_UNAVAILABLE",
+      "INSUFFICIENT_GPU_RESOURCES",
+      "MODEL_DISPOSED"
+    ].includes(status.errorCode)
     || state.autoFallbackPromise
   ) return;
   state.autoFallbackPromise = (async () => {

@@ -60,7 +60,7 @@
 - **P4 Storage:** stores installed GGUF files in OPFS and records source, format version, size, validation metadata, and active selection in a separate IndexedDB database. Local uploads stream into OPFS; if persistent storage is unavailable they remain loadable for the current session with an explicit warning. Installed GGUFs can be activated and removed.
 - **P5 UI:** the model picker is a mobile Model Center with one-click WebLLM load/install, GGUF upload, Hugging Face selection, direct URL/checksum download, progress/cancel controls, and installed-model management. Settings now persist runtime preference and Advanced Settings for context and CPU/WASM threads.
 - **P6 Device profile:** reports browser-exposed CPU architecture/cores/device-memory estimate, WebGPU features/limits, WASM SIMD, cross-origin-isolated threading, and a cautious model recommendation. Hidden values are reported as unavailable.
-- **P7 Cache:** bumped the application shell to v21 and included the new first-party runtime/model-management/language modules.
+- **P7 Cache:** bumped the application shell to v22 and included the new first-party runtime/model-management/language modules.
 
 ### Modified/added files
 
@@ -79,3 +79,37 @@
 - Model architecture/tokenizer metadata is checked, but only the actual pinned runtime load can confirm support. Unknown or rejected architectures are not labeled compatible.
 
 For exact validation results, see `TEST_REPORT.md`.
+
+## Critical model stability audit (2026-12-17)
+
+### Findings based on source evidence
+
+- **Qwen3 language/termination:** the catalog IDs for Qwen3 0.6B and 1.7B match the entries in the pinned WebLLM `v0.2.89` prebuilt configuration, including their matching Hugging Face model repositories and WebGPU model-library names. This rules out a local catalog ID typo, but does not independently verify cached bytes or tokenizer integrity.
+- **Qwen3 thinking default:** WebLLM's Qwen3 example for `v0.2.89` explicitly states thinking is enabled by default and demonstrates `extra_body: { enable_thinking: false }`. The local worker did not pass this option, while chat limited generation to 1024 tokens. Long internal thinking could therefore use the available budget before a user-facing answer. Qwen3 requests now disable thinking through the documented API. This is a source-supported correction, not proof it caused every reported garbled response.
+- **Recent-change scope:** commit `f152ed2` changed language intent/prompt directives and output checks; it did not change model IDs, generation sampling, the inference worker, or the stream parser. The earlier runtime upgrade added adapter presence checks but did not request a WebGPU device or test buffer allocation, and worker requests had no idle timeout. Neither gap alone identifies which device/browser component failed.
+- **GPU root-cause limit:** no diagnostic logs from the Reno 4Z or Xiaomi 12T Pro were available. The exact physical GPU/driver failure is therefore **undetermined**. The preflight now tests a small storage buffer and queue submission and records exposed limits; it is deliberately not treated as proof that multi-gigabyte model allocations or shader compilation will succeed.
+
+### Stability changes
+
+- Qwen3 WebLLM requests pass the documented thinking-mode option; non-Qwen models keep their previous request behavior.
+- Reasoning parsing only strips matched reasoning tags at the start of a response. Unmatched closing tags, literal tags after answer text, and incomplete trailing tag text are preserved; an unclosed reasoning block remains separated rather than being silently reclassified as answer prose.
+- WebGPU initialization now requests a device, allocates/writes a 256-byte validation/storage buffer, waits for queue completion, checks validation/device-loss errors, records available limits/features and WebLLM GPU binding/vendor information, then destroys the probe resources. This is a capability smoke probe, not a model-specific memory guarantee.
+- Worker requests now have idle timeouts (90 seconds for initialization and up to 300 seconds for model/generation operations). A timeout terminates the worker and rejects pending requests; it does not auto-replay a prompt. Recognized device, buffer, and resource failures reset the worker and can use the existing AUTO-to-installed-GGUF fallback.
+- Output checking now catches malformed Unicode/control characters and substantial foreign-script output while excluding code blocks and URLs. It cannot determine semantic nonsense written in the expected script, and it does not automatically retry or make repeated inference requests.
+
+### Per-model result
+
+| Model | Source/config check | Code-path regression | Real model inference |
+|---|---|---|---|
+| Qwen3 0.6B Q4F16 | ID and associated model-library entry match WebLLM v0.2.89 prebuilt config | GPU probe/error/timeout and Qwen request behavior covered by mocks | **Not run**; no physical GPU or downloaded weights available |
+| Qwen3 1.7B Q4F16 | ID and associated model-library entry match WebLLM v0.2.89 prebuilt config | Qwen thinking disabled; parser and output checks covered by tests | **Not run**; Vietnamese quality and tokenizer/weight bytes not measured |
+
+### Changed files for this audit
+
+`CHANGELOG.md`, `IMPLEMENTATION_REPORT.md`, `JS/AI/generation-config.js`, `JS/AI/inference-worker.js`, `JS/AI/runtime.js`, `JS/AI/webgpu-compatibility.js`, `JS/Chat/streaming.js`, `JS/Language/core/language-validator.js`, `JS/app.js`, `sw.js`, `tests/local-ai-regressions.test.mjs`.
+
+### Upstream references checked
+
+- [WebLLM v0.2.89 Qwen3 example](https://github.com/mlc-ai/web-llm/blob/v0.2.89/examples/qwen3/src/qwen3_example.ts)
+- [WebLLM v0.2.89 Qwen3 request example](https://github.com/mlc-ai/web-llm/blob/v0.2.89/examples/simple-chat-ts/src/simple_chat.ts)
+- [WebLLM v0.2.89 model configuration](https://github.com/mlc-ai/web-llm/blob/v0.2.89/src/config.ts)

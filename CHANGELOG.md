@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Qwen3 now uses WebLLM's documented `extra_body.enable_thinking: false` mode to prevent private reasoning from consuming the answer token budget. Reasoning parsing now only consumes leading, matched tags and preserves unmatched literal/partial tags.
+- Added a dynamic WebGPU device/buffer preflight, adapter limit/device diagnostics, structured runtime errors, and worker request idle timeouts. Recognized device/buffer failures reset the worker and AUTO may switch to an installed GGUF model without replaying the interrupted prompt.
+- Expanded output checks for malformed Unicode/control characters and foreign scripts, excluding code blocks and URLs. This detects corruption/script mismatch but does not claim semantic fluency validation.
+- Updated the shell cache to v22.
 - Improved language detection and translation intent handling. Exact keyword matching replaces substring matching, short follow-up messages can retain the previous reply language, explicit translation targets are detected, and generated text is checked for an incompatible language script.
 - Added translation intent directives to chat context so source/target language, code, URLs, numbers, names, and technical terms are preserved.
 - Added AUTO/GPU/CPU runtime preference. AUTO prefers WebGPU when the browser provides an adapter, selects an installed GGUF/WASM model when WebGPU is unavailable, and can switch to installed CPU weights after recognized GPU failures without replaying the interrupted prompt.

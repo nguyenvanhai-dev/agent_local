@@ -1,5 +1,6 @@
 import { classifyGpuFailure } from "./gpu-error-classifier.js";
-import { inspectWebGPUCompatibility } from "./webgpu-compatibility.js";
+import { inspectWebGPUCompatibility, probeWebGPUAdapter } from "./webgpu-compatibility.js";
+import { getModelRequestOverrides } from "./generation-config.js";
 
 const WEBLLM_MODULE_URL = "https://esm.run/@mlc-ai/web-llm@0.2.89";
 let webLLM;
@@ -7,10 +8,12 @@ let engine;
 let currentModelId = null;
 let activeGeneration = null;
 let modelLoadRequestId = null;
+let loadingModelId = null;
 let initializing = null;
 let loadingModel = false;
 let unloadingModel = false;
 let activeGPUCompatibility = null;
+let activeGPUProbe = null;
 
 class WorkerRuntimeError extends Error {
   constructor(message, code) {
@@ -54,11 +57,24 @@ function describeError(error, operation) {
 
 function sendError(requestId, operation, error) {
   const { code, detail } = describeError(error, operation);
+  console.error(JSON.stringify({
+    type: "local-ai-runtime-error",
+    timestamp: new Date().toISOString(),
+    requestId,
+    operation,
+    code,
+    name: error instanceof Error ? error.name : "Error",
+    detail,
+    modelId: currentModelId ?? loadingModelId,
+    gpu: activeGPUProbe
+  }));
   const androidGPUMessage = activeGPUCompatibility?.android
     ? "Some Android Qualcomm/Adreno browser and driver combinations have reported this compatibility issue; it does not diagnose hardware damage. To continue on CPU, load a compatible GGUF model with the WASM runtime."
     : "This browser/runtime device-loss error alone does not establish physical GPU damage. To continue on CPU, load a compatible GGUF model with the WASM runtime.";
   const messages = {
     WEBGPU_UNAVAILABLE: "WebGPU is unavailable in this browser or no compatible adapter was provided. This is a browser capability result, not evidence that the GPU is damaged. Load a compatible GGUF model with the WASM runtime to use the CPU.",
+    GPU_DEVICE_INITIALIZATION_FAILED: `The WebGPU adapter could not create a usable device: ${detail}`,
+    GPU_BUFFER_PROBE_FAILED: `The WebGPU device could not allocate or submit a small validation buffer: ${detail}`,
     INSUFFICIENT_GPU_RESOURCES: "The GPU could not allocate enough resources for this model. Close other GPU-heavy tabs and retry, or load a compatible GGUF model with the WASM runtime to use the CPU.",
     NETWORK_ERROR: "WebLLM or model files could not be downloaded. Check your connection and try again.",
     MODEL_DISPOSED: "The browser released the model's WebGPU resources during inference. Retry with fewer GPU-heavy tabs, or load a compatible GGUF model with the WASM runtime to use the CPU.",
@@ -72,7 +88,8 @@ function sendError(requestId, operation, error) {
     requestId,
     operation,
     code,
-    message: messages[code] || detail
+    message: messages[code] || detail,
+    modelId: currentModelId ?? loadingModelId ?? undefined
   });
 }
 
@@ -109,6 +126,24 @@ async function initialize(requestId) {
     }
     if (!adapter) throw new WorkerRuntimeError("The browser did not provide a GPU adapter.", "WEBGPU_UNAVAILABLE");
     activeGPUCompatibility = inspectWebGPUCompatibility(adapter, self.navigator?.userAgent ?? "");
+    try {
+      activeGPUProbe = await probeWebGPUAdapter(adapter);
+    } catch (error) {
+      activeGPUProbe = {
+        ...(error?.diagnostics ?? {}),
+        bufferProbePassed: false
+      };
+      throw new WorkerRuntimeError(
+        error instanceof Error ? error.message : "The WebGPU device capability probe failed.",
+        error?.code || "GPU_BUFFER_PROBE_FAILED"
+      );
+    }
+    console.info(JSON.stringify({
+      type: "local-ai-webgpu-probe",
+      timestamp: new Date().toISOString(),
+      ...activeGPUProbe,
+      ...activeGPUCompatibility
+    }));
     const compatibilityNotice = activeGPUCompatibility.knownDeviceLossRisk
       ? "Compatibility notice: some Android Qualcomm/Adreno devices have reported WebGPU device loss. This device is not blocked; inference will be attempted. "
       : "";
@@ -127,6 +162,28 @@ async function initialize(requestId) {
         }
       }
     });
+    try {
+      const [maxStorageBufferBindingSize, vendor] = await Promise.all([
+        engine.getMaxStorageBufferBindingSize(),
+        engine.getGPUVendor()
+      ]);
+      activeGPUProbe = {
+        ...activeGPUProbe,
+        webLLMMaxStorageBufferBindingSize: maxStorageBufferBindingSize,
+        webLLMVendor: vendor
+      };
+      console.info(JSON.stringify({
+        type: "local-ai-webllm-device",
+        timestamp: new Date().toISOString(),
+        ...activeGPUProbe
+      }));
+    } catch (error) {
+      console.warn(JSON.stringify({
+        type: "local-ai-webllm-device-info-unavailable",
+        timestamp: new Date().toISOString(),
+        message: error instanceof Error ? error.message : String(error)
+      }));
+    }
   })();
 
   try {
@@ -152,6 +209,7 @@ async function loadModel(requestId, modelId, contextWindow) {
   }
   loadingModel = true;
   modelLoadRequestId = requestId;
+  loadingModelId = modelId;
   currentModelId = null;
   const compatibilityNotice = activeGPUCompatibility?.knownDeviceLossRisk
     ? "Android Qualcomm/Adreno compatibility warning; continuing with WebGPU. "
@@ -170,6 +228,7 @@ async function loadModel(requestId, modelId, contextWindow) {
     throw error;
   } finally {
     modelLoadRequestId = null;
+    loadingModelId = null;
     loadingModel = false;
   }
 }
@@ -199,7 +258,8 @@ async function generate(requestId, messages, options = {}) {
       repetition_penalty: Number.isFinite(options.repeatPenalty) ? options.repeatPenalty : 1.08,
       frequency_penalty: Number.isFinite(options.frequencyPenalty) ? options.frequencyPenalty : 0,
       presence_penalty: Number.isFinite(options.presencePenalty) ? options.presencePenalty : 0,
-      stop: Array.isArray(options.stop) ? options.stop : undefined
+      stop: Array.isArray(options.stop) ? options.stop : undefined,
+      ...getModelRequestOverrides(currentModelId)
     });
     for await (const chunk of stream) {
       const text = chunk.choices?.[0]?.delta?.content;
