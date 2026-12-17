@@ -1,9 +1,11 @@
 # Changelog
 
-- Clarified model language metadata in Model Center so users can distinguish catalog language tags from tested answer quality; models without Vietnamese listed are clearly marked as potentially unreliable for Vietnamese. Bumped the shell cache to v20.
+- Clarified model language metadata in Model Center so users can distinguish catalog language tags from tested answer quality; models without Vietnamese listed are clearly marked as potentially unreliable for Vietnamese. Bumped the shell cache to v21.
 
 ## Unreleased
 
+- Improved language detection and translation intent handling. Exact keyword matching replaces substring matching, short follow-up messages can retain the previous reply language, explicit translation targets are detected, and generated text is checked for an incompatible language script.
+- Added translation intent directives to chat context so source/target language, code, URLs, numbers, names, and technical terms are preserved.
 - Added AUTO/GPU/CPU runtime preference. AUTO prefers WebGPU when the browser provides an adapter, selects an installed GGUF/WASM model when WebGPU is unavailable, and can switch to installed CPU weights after recognized GPU failures without replaying the interrupted prompt.
 - Capped consecutive WebGPU initialization/resource failures and added error categories for device loss, buffer mapping, validation, and resource exhaustion. A successful model load resets the consecutive-failure counter.
 - Added GGUF v2/v3 header and bounded metadata inspection, tokenizer/architecture checks, shard-set validation, and advisory file-plus-KV-cache estimates. Runtime compatibility remains unverified until Wllama successfully loads the model.

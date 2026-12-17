@@ -15,6 +15,7 @@
 - P10 JSONL dataset export for external workflows.
 - Follow-up stability work adds WebGPU device-loss classification/reset, SmolLM EOS handling, repeated-output protection, and synchronous duplicate-send prevention.
 - Follow-up language/search work adds multilingual model choices and chat language guidance, plus explicitly opt-in Wikipedia search for only the current message.
+- Language audit fix adds exact-word script-aware detection, previous-language hints for short follow-ups, explicit translation-target parsing, stronger response-language instructions, and post-stream script-mismatch warnings. `buildTranslationPrompt` is now accompanied by chat-context translation directives rather than remaining an unused helper.
 - Audit fixes synchronize and immediately persist the selected WebLLM model, identify repetition-triggered stopping, avoid unsolicited runtime cache checks, improve WebGPU error guidance, and force service-worker updates to use the new versioned shell cache.
 - GPU audit traced the repeated Android device-loss signature to a strong match with the still-open WebLLM Qualcomm Adreno issue #836; added best-effort adapter gating for Android Adreno/Qualcomm and documented the evidence in `GPU_RUNTIME_AUDIT.md`.
 - Fixed a related configuration gap: selected resource-plan context windows now reach WebLLM's `reload()` options instead of being silently ignored.
@@ -59,7 +60,7 @@
 - **P4 Storage:** stores installed GGUF files in OPFS and records source, format version, size, validation metadata, and active selection in a separate IndexedDB database. Local uploads stream into OPFS; if persistent storage is unavailable they remain loadable for the current session with an explicit warning. Installed GGUFs can be activated and removed.
 - **P5 UI:** the model picker is a mobile Model Center with one-click WebLLM load/install, GGUF upload, Hugging Face selection, direct URL/checksum download, progress/cancel controls, and installed-model management. Settings now persist runtime preference and Advanced Settings for context and CPU/WASM threads.
 - **P6 Device profile:** reports browser-exposed CPU architecture/cores/device-memory estimate, WebGPU features/limits, WASM SIMD, cross-origin-isolated threading, and a cautious model recommendation. Hidden values are reported as unavailable.
-- **P7 Cache:** bumped the application shell to v20 and included the new first-party runtime/model-management modules.
+- **P7 Cache:** bumped the application shell to v21 and included the new first-party runtime/model-management/language modules.
 
 ### Modified/added files
 

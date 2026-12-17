@@ -17,3 +17,14 @@ export function buildTranslationPrompt(text, sourceLanguage, targetLanguage) {
     text
   ].join("\n");
 }
+
+export function appendTranslationDirective(messages, sourceLanguage, targetLanguage) {
+  if (!messages?.length) throw new TypeError("Messages are required.");
+  if (!SUPPORTED_LANGUAGES.includes(sourceLanguage) || !SUPPORTED_LANGUAGES.includes(targetLanguage)) {
+    throw new TypeError("Unsupported translation language.");
+  }
+  const system = messages[0]?.role === "system" ? messages[0] : null;
+  if (!system) throw new TypeError("A system message is required.");
+  system.content += `\nTranslation task: translate the user's content from ${sourceLanguage} to ${targetLanguage}. Return only the natural translation, preserving code, URLs, numbers, names, and technical terms.`;
+  return messages;
+}
