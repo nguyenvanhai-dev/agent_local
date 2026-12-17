@@ -1,4 +1,4 @@
-const CACHE_NAME = "vwuai-shell-v19";
+const CACHE_NAME = "vwuai-shell-v20";
 const EXTERNAL_RUNTIME_CACHE = "vwuai-runtime-v1";
 const APP_FILES = [
   "./",

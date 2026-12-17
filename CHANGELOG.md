@@ -1,5 +1,7 @@
 # Changelog
 
+- Clarified model language metadata in Model Center so users can distinguish catalog language tags from tested answer quality; models without Vietnamese listed are clearly marked as potentially unreliable for Vietnamese. Bumped the shell cache to v20.
+
 ## Unreleased
 
 - Added AUTO/GPU/CPU runtime preference. AUTO prefers WebGPU when the browser provides an adapter, selects an installed GGUF/WASM model when WebGPU is unavailable, and can switch to installed CPU weights after recognized GPU failures without replaying the interrupted prompt.

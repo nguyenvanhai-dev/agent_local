@@ -59,7 +59,7 @@
 - **P4 Storage:** stores installed GGUF files in OPFS and records source, format version, size, validation metadata, and active selection in a separate IndexedDB database. Local uploads stream into OPFS; if persistent storage is unavailable they remain loadable for the current session with an explicit warning. Installed GGUFs can be activated and removed.
 - **P5 UI:** the model picker is a mobile Model Center with one-click WebLLM load/install, GGUF upload, Hugging Face selection, direct URL/checksum download, progress/cancel controls, and installed-model management. Settings now persist runtime preference and Advanced Settings for context and CPU/WASM threads.
 - **P6 Device profile:** reports browser-exposed CPU architecture/cores/device-memory estimate, WebGPU features/limits, WASM SIMD, cross-origin-isolated threading, and a cautious model recommendation. Hidden values are reported as unavailable.
-- **P7 Cache:** bumped the application shell to v19 and included the new first-party runtime/model-management modules.
+- **P7 Cache:** bumped the application shell to v20 and included the new first-party runtime/model-management modules.
 
 ### Modified/added files
 

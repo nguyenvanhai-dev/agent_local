@@ -670,8 +670,24 @@ function renderSelectedModelDetails() {
     : "Recommended system RAM not published";
   const quantization = model.configuration?.quantization || "quantization not published";
   const runtime = model.runtime === "webllm" ? "WebLLM · WebGPU" : "GGUF · WASM/CPU";
+  const languageNames = {
+    "vi-VN": "Vietnamese",
+    "ru-RU": "Russian",
+    "en-US": "English (US)",
+    "zh-CN": "Simplified Chinese"
+  };
+  const listedLanguages = Array.isArray(model.languageSupport)
+    ? model.languageSupport.map((code) => languageNames[code] ?? code)
+    : [];
+  const languageNote = listedLanguages.length
+    ? `Catalog language tags: ${listedLanguages.join(", ")}. These are intended capabilities, not benchmarked output quality.`
+    : "Language support is not specified in the catalog; Vietnamese output quality is unverified.";
+  const vietnameseNote = listedLanguages.length && !model.languageSupport.includes("vi-VN")
+    ? " Vietnamese is not listed; responses may be unreliable."
+    : "";
   elements.modelDescription.textContent =
     `${model.description} ${size}. ${vram}. ${systemRam}. Quantization ${quantization}. Runtime ${runtime}. ` +
+    `${languageNote}${vietnameseNote} ` +
     `Compatibility is verified only for this catalog/runtime configuration, not for every device.`;
   elements.loadModelButton.disabled = false;
 }

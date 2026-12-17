@@ -25,6 +25,7 @@ The download tests use a synthetic GGUF fixture and fake OPFS/fetch objects. The
 | Chromium headless, local static server | PASS: app loaded; 5 WebLLM catalog entries rendered; no browser console errors |
 | Mobile viewport 390 × 844 | PASS: document width remained 390px; no horizontal page overflow |
 | Model Center controls | PASS: custom `.gguf` upload and HTTPS URL/checksum controls present |
+| Model language guidance | PASS: Model Center displays catalog language tags and warns that Vietnamese quality is unverified or not listed |
 | Settings UI | PASS: runtime mode, device profile, and Advanced Settings controls present |
 | Browser capability check | PASS: harness reported one logical core, approximately 2 GB device memory, WASM SIMD, and no WebGPU adapter; app recommended a small CPU/WASM model. Browser emitted the expected `No available adapters` warning, with no application console errors. |
 | Runtime mode preference | PASS: AUTO/GPU/CPU selector updates and IndexedDB persistence were exercised; stored preference restored to AUTO after the check |
